@@ -52,11 +52,15 @@ namespace ARShooter.Weapon
         public event Action OnTargetUnclear;
         public event Action OnBlockedBySafety;
 
+        public bool IsShowcaseMode { get; set; } = true;
+
         private bool _isFiringHeld;
         private bool _semiConsumed;
         private float _nextFireTime;
         private float _currentRecoilZ;
         private float _currentRecoilPitch;
+        private float _slideOffsetZ;
+        private float _reloadMagDrop;
         private float _fireInterval = 0.2f;
         private float _reloadDuration = 1.35f;
         private int _effectiveDamage = 25;
@@ -73,10 +77,13 @@ namespace ARShooter.Weapon
 
         private void Update()
         {
-            if (GameManager.Instance != null && (!GameManager.Instance.IsMatchActive || GameManager.Instance.IsPaused))
+            if (GameManager.Instance == null || !GameManager.Instance.IsMatchActive)
             {
+                if (IsShowcaseMode) UpdateShowcasePose();
                 return;
             }
+
+            if (GameManager.Instance.IsPaused) return;
 
             UpdateViewmodelPose();
             UpdateCameraFov();
@@ -89,6 +96,15 @@ namespace ARShooter.Weapon
                 }
                 TryFire();
             }
+        }
+
+        private void UpdateShowcasePose()
+        {
+            if (weaponRoot == null) return;
+            Vector3 showcasePos = new Vector3(0f, -0.02f, 0.44f);
+            Quaternion showcaseRot = Quaternion.Euler(4f, Mathf.Sin(Time.time * 0.7f) * 32f + 18f, 0f);
+            weaponRoot.localPosition = Vector3.Lerp(weaponRoot.localPosition, showcasePos, Time.deltaTime * 8f);
+            weaponRoot.localRotation = Quaternion.Slerp(weaponRoot.localRotation, showcaseRot, Time.deltaTime * 8f);
         }
 
         public void SetReferences(Camera cam, Transform root, WeaponModelBuilder builder, OpponentVisionDetector vision, SafetyMonitor safety)
@@ -238,6 +254,7 @@ namespace ARShooter.Weapon
 
             _currentRecoilZ = -0.036f;
             _currentRecoilPitch = -2.2f;
+            _slideOffsetZ = -0.042f;
 
             bool hideFlashes = GameSettings.Instance != null && GameSettings.Instance.HideFlashes;
             if (!suppressed && !hideFlashes && modelBuilder != null && modelBuilder.MuzzleFlash != null)
@@ -352,8 +369,24 @@ namespace ARShooter.Weapon
             OnReloadStateChanged?.Invoke(true);
             ProceduralSFX.Instance?.PlayReload();
 
-            yield return new WaitForSeconds(_reloadDuration);
+            float half = _reloadDuration * 0.5f;
+            float t = 0f;
+            while (t < half)
+            {
+                t += Time.deltaTime;
+                _reloadMagDrop = Mathf.Lerp(0f, -0.18f, t / half);
+                yield return null;
+            }
 
+            t = 0f;
+            while (t < half)
+            {
+                t += Time.deltaTime;
+                _reloadMagDrop = Mathf.Lerp(-0.18f, 0f, t / half);
+                yield return null;
+            }
+
+            _reloadMagDrop = 0f;
             CurrentAmmo = MagazineSize;
             IsReloading = false;
             OnReloadStateChanged?.Invoke(false);
@@ -366,6 +399,19 @@ namespace ARShooter.Weapon
 
             _currentRecoilZ = Mathf.Lerp(_currentRecoilZ, 0f, Time.deltaTime * 18f);
             _currentRecoilPitch = Mathf.Lerp(_currentRecoilPitch, 0f, Time.deltaTime * 18f);
+            _slideOffsetZ = Mathf.Lerp(_slideOffsetZ, 0f, Time.deltaTime * 28f);
+
+            if (modelBuilder != null)
+            {
+                if (modelBuilder.SlideBoltTransform != null)
+                {
+                    modelBuilder.SlideBoltTransform.localPosition = modelBuilder.SlideRestLocalPos + new Vector3(0f, 0f, _slideOffsetZ);
+                }
+                if (modelBuilder.MagazineTransform != null)
+                {
+                    modelBuilder.MagazineTransform.localPosition = modelBuilder.MagazineRestLocalPos + new Vector3(0f, _reloadMagDrop, 0f);
+                }
+            }
 
             float swayAmp = IsADS ? 0.001f : 0.004f;
             Vector3 idleSway = new Vector3(

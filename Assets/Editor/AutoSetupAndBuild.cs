@@ -329,7 +329,9 @@ namespace ARShooter.Editor
             ARShooterHUD hud = canvasGo.AddComponent<ARShooterHUD>();
             ArmoryAndMetaUI metaUI = canvasGo.AddComponent<ArmoryAndMetaUI>();
 
-            // Vignette & Flashbang Overlay
+            // Vignette, Grayscale Elimination & Flashbang Overlays
+            Image eliminatedOverlay = CreatePanel("EliminatedGrayOverlay", canvasGo.transform, Vector2.zero, Vector2.one, new Color(0.08f, 0.09f, 0.12f, 0f));
+            eliminatedOverlay.raycastTarget = false;
             Image vignette = CreatePanel("DamageVignette", canvasGo.transform, Vector2.zero, Vector2.one, new Color(0.85f, 0.05f, 0.05f, 0f));
             vignette.raycastTarget = false;
             Image flashOverlay = CreatePanel("FlashOverlay", canvasGo.transform, Vector2.zero, Vector2.one, new Color(1f, 1f, 1f, 0f));
@@ -403,6 +405,14 @@ namespace ARShooter.Editor
             var (pauseObj, resumeBtn, recenterBtn, pauseRestartBtn, pauseLobbyBtn) = BuildPauseOverlay(canvasGo.transform, uiFont);
             var (summaryObj, summaryTitle, summaryStats, podiumTxt, playAgainBtn, summaryLobbyBtn) = BuildSummaryOverlay(canvasGo.transform, uiFont);
 
+            // Tag Card Elimination Banner
+            GameObject tagCard = CreateModalCard("TagCardBanner", canvasGo.transform, new Vector2(680f, 160f));
+            tagCard.GetComponent<Image>().color = new Color(0.10f, 0.14f, 0.24f, 0.94f);
+            Text tagTitle = CreateUIText("TagTitle", tagCard.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 24f), new Vector2(640f, 52f), "TAGGED BY OPPONENT", 34, new Color(1f, 0.35f, 0.35f), uiFont);
+            Text tagSub = CreateUIText("TagSub", tagCard.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -30f), new Vector2(640f, 38f), "RESPAWNING / MATCH SUMMARY", 22, Color.white, uiFont);
+            tagCard.SetActive(false);
+
+            hud.ConfigureTagCardAndElimOverlay(tagCard, tagTitle, tagSub, eliminatedOverlay);
             hud.ConfigureReferences(
                 weaponCtrl, throwSys, matchCtrl, safety, visionDetector, permHelper, spawner, metaUI,
                 timerText, feedPillText, bucksHudText, healthText, ammoText, spareMagsText,
@@ -434,8 +444,10 @@ namespace ARShooter.Editor
             CreateUIText("BrandTitle", homeGo.transform, new Vector2(0f, 1f), new Vector2(240f, -55f), new Vector2(400f, 52f), "LIGHT WARS AR", 38, Color.white, uiFont);
             Text rankTxt = CreateUIText("HomeRank", homeGo.transform, new Vector2(0f, 1f), new Vector2(240f, -100f), new Vector2(400f, 34f), "RANK: RECRUIT", 20, new Color(0.55f, 0.80f, 1f), uiFont);
 
-            Text bucksTxt = CreateUIText("HomeBucks", homeGo.transform, new Vector2(1f, 1f), new Vector2(-560f, -68f), new Vector2(180f, 48f), "L$ 350", 28, new Color(1f, 0.84f, 0.22f), uiFont);
-            Button supplyBtn = CreateRoundButton("SupplyBtn", homeGo.transform, new Vector2(1f, 1f), new Vector2(-345f, -68f), new Vector2(215f, 60f), "DROPS (2)", new Color(0.75f, 0.45f, 0.12f), uiFont);
+            Text bucksTxt = CreateUIText("HomeBucks", homeGo.transform, new Vector2(1f, 1f), new Vector2(-740f, -68f), new Vector2(170f, 48f), "L$ 350", 28, new Color(1f, 0.84f, 0.22f), uiFont);
+            Button passBtn = CreateRoundButton("PassBtn", homeGo.transform, new Vector2(1f, 1f), new Vector2(-545f, -68f), new Vector2(165f, 60f), "PASS (50)", new Color(0.18f, 0.45f, 0.65f), uiFont);
+            passBtn.onClick.AddListener(metaUI.OpenPass);
+            Button supplyBtn = CreateRoundButton("SupplyBtn", homeGo.transform, new Vector2(1f, 1f), new Vector2(-345f, -68f), new Vector2(205f, 60f), "DROPS (2)", new Color(0.75f, 0.45f, 0.12f), uiFont);
             Button settingsBtn = CreateRoundButton("SettingsBtn", homeGo.transform, new Vector2(1f, 1f), new Vector2(-130f, -68f), new Vector2(185f, 60f), "SETTINGS", new Color(0.20f, 0.25f, 0.34f), uiFont);
 
             // Center Gun Showcase Tag
@@ -447,20 +459,31 @@ namespace ARShooter.Editor
             Button armoryBtn = CreateRoundButton("ArmoryBtn", homeGo.transform, new Vector2(0.5f, 0f), new Vector2(145f, 95f), new Vector2(270f, 82f), "GUNSMITH (17)", new Color(0.42f, 0.24f, 0.72f), uiFont);
             Button squadBtn = CreateRoundButton("SquadBtn", homeGo.transform, new Vector2(0.5f, 0f), new Vector2(435f, 95f), new Vector2(260f, 82f), "SQUAD / 3v3", new Color(0.22f, 0.28f, 0.38f), uiFont);
 
-            // Squad Room Modal (opened by SQUAD / 3v3)
-            GameObject squadPanel = CreateModalCard("SquadPanel", canvasRoot, new Vector2(840f, 540f));
+            // Squad Room Modal (opened by SQUAD / 3v3) with 4-Card Loadout Strip
+            GameObject squadPanel = CreateModalCard("SquadPanel", canvasRoot, new Vector2(920f, 620f));
             Button backSquad = CreateRoundButton("BackSquad", squadPanel.transform, new Vector2(0f, 1f), new Vector2(110f, -45f), new Vector2(150f, 48f), "← BACK", new Color(0.26f, 0.32f, 0.42f), uiFont);
             backSquad.onClick.AddListener(metaUI.CloseAll);
-            CreateUIText("SquadTitle", squadPanel.transform, new Vector2(0.5f, 1f), new Vector2(0f, -45f), new Vector2(520f, 50f), "SQUAD ROOM (4-LETTER CODE)", 30, Color.white, uiFont);
+            CreateUIText("SquadTitle", squadPanel.transform, new Vector2(0.5f, 1f), new Vector2(0f, -45f), new Vector2(560f, 50f), "SQUAD ROOM · 4-CARD LOBBY", 30, Color.white, uiFont);
 
-            Button rulesBtn = CreateRoundButton("RulesToggleBtn", squadPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(-165f, 130f), new Vector2(300f, 56f), "RULES: GUNSMITH ON", new Color(0.22f, 0.26f, 0.34f), uiFont);
-            Button teamBtn = CreateRoundButton("TeamToggleBtn", squadPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(165f, 130f), new Vector2(300f, 56f), "TEAM: RED", new Color(0.75f, 0.22f, 0.22f), uiFont);
-            InputField urlInput = CreateInputField("RelayUrlInput", squadPanel.transform, new Vector2(0f, 50f), new Vector2(620f, 52f), "wss://ar-shooter-relay.onrender.com", uiFont);
-            InputField codeInput = CreateInputField("RoomCodeInput", squadPanel.transform, new Vector2(-195f, -30f), new Vector2(230f, 60f), "K7QX", uiFont);
-            Button ffaBtn = CreateRoundButton("CreateFFABtn", squadPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(45f, -30f), new Vector2(200f, 60f), "FFA (4P)", new Color(0.2f, 0.44f, 0.85f), uiFont);
-            Button teamsBtn = CreateRoundButton("CreateTeamsBtn", squadPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(265f, -30f), new Vector2(200f, 60f), "3v3 TEAMS", new Color(0.28f, 0.36f, 0.78f), uiFont);
-            Button joinBtn = CreateRoundButton("JoinRoomBtn", squadPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -115f), new Vector2(620f, 62f), "JOIN SQUAD BY CODE", new Color(0.18f, 0.58f, 0.36f), uiFont);
-            Text statusText = CreateUIText("LobbyStatus", squadPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -195f), new Vector2(780f, 48f), "Enter a 4-letter code or host a Squad room", 22, new Color(0.85f, 0.9f, 1f), uiFont);
+            // 4 Player Loadout Cards
+            for (int slot = 0; slot < 4; slot++)
+            {
+                float x = -300f + slot * 200f;
+                Image slotCard = CreatePanel($"SquadCard_{slot}", squadPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), slot == 0 ? new Color(0.14f, 0.24f, 0.38f, 0.92f) : new Color(0.10f, 0.13f, 0.18f, 0.85f));
+                slotCard.rectTransform.anchoredPosition = new Vector2(x, 165f);
+                slotCard.rectTransform.sizeDelta = new Vector2(180f, 92f);
+                string cardLbl = slot == 0 ? "YOU (HOST)\nREADY" : $"PLAYER {slot + 1}\nOPEN SLOT";
+                CreateUIText($"CardLbl_{slot}", slotCard.transform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(170f, 80f), cardLbl, 18, Color.white, uiFont);
+            }
+
+            Button rulesBtn = CreateRoundButton("RulesToggleBtn", squadPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(-165f, 70f), new Vector2(300f, 54f), "RULES: GUNSMITH ON", new Color(0.22f, 0.26f, 0.34f), uiFont);
+            Button teamBtn = CreateRoundButton("TeamToggleBtn", squadPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(165f, 70f), new Vector2(300f, 54f), "TEAM: RED", new Color(0.75f, 0.22f, 0.22f), uiFont);
+            InputField urlInput = CreateInputField("RelayUrlInput", squadPanel.transform, new Vector2(0f, 0f), new Vector2(620f, 50f), "wss://ar-shooter-relay.onrender.com", uiFont);
+            InputField codeInput = CreateInputField("RoomCodeInput", squadPanel.transform, new Vector2(-195f, -72f), new Vector2(230f, 58f), "K7QX", uiFont);
+            Button ffaBtn = CreateRoundButton("CreateFFABtn", squadPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(45f, -72f), new Vector2(200f, 58f), "FFA (4P)", new Color(0.2f, 0.44f, 0.85f), uiFont);
+            Button teamsBtn = CreateRoundButton("CreateTeamsBtn", squadPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(265f, -72f), new Vector2(200f, 58f), "3v3 TEAMS", new Color(0.28f, 0.36f, 0.78f), uiFont);
+            Button joinBtn = CreateRoundButton("JoinRoomBtn", squadPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -150f), new Vector2(620f, 60f), "JOIN SQUAD BY CODE", new Color(0.18f, 0.58f, 0.36f), uiFont);
+            Text statusText = CreateUIText("LobbyStatus", squadPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -230f), new Vector2(820f, 48f), "Enter a 4-letter code or host a Squad room", 22, new Color(0.85f, 0.9f, 1f), uiFont);
             squadPanel.SetActive(false);
             metaUI.SetSquadPanel(squadPanel);
 
@@ -486,23 +509,41 @@ namespace ARShooter.Editor
 
         private static void BuildMetaPanels(Transform canvasRoot, ArmoryAndMetaUI metaUI, WeaponController weaponCtrl, ThrowableSystem throwSys, Font uiFont)
         {
-            // 1. Armory / Gunsmith Panel
-            GameObject armory = CreateModalCard("ArmoryPanel", canvasRoot, new Vector2(920f, 660f));
-            Text aTitle = CreateUIText("ArmoryTitle", armory.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 265f), new Vector2(860f, 55f), "VIPER [Pistol] | L$ 350", 30, Color.white, uiFont);
-            Text aStats = CreateUIText("ArmoryStats", armory.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 205f), new Vector2(860f, 45f), "DMG: 25 | RPM: 306 | MAG: 17", 24, new Color(0.8f, 0.9f, 1f), uiFont);
+            // 1. Full-Screen Translucent Armory / Gunsmith Panel (center open for live 3D weapon showcase!)
+            GameObject armory = new GameObject("ArmoryPanel");
+            armory.transform.SetParent(canvasRoot, false);
+            Image armoryBg = armory.AddComponent<Image>();
+            armoryBg.color = new Color(0.03f, 0.05f, 0.09f, 0.38f);
+            RectTransform armRt = armoryBg.rectTransform;
+            armRt.anchorMin = Vector2.zero;
+            armRt.anchorMax = Vector2.one;
+            armRt.offsetMin = Vector2.zero;
+            armRt.offsetMax = Vector2.zero;
 
-            Button prevBtn = CreateRoundButton("PrevGun", armory.transform, new Vector2(0.5f, 0.5f), new Vector2(-280f, 130f), new Vector2(180f, 60f), "< PREV GUN", new Color(0.24f, 0.28f, 0.36f), uiFont);
-            Button actionBtn = CreateRoundButton("BuyEquipGun", armory.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 130f), new Vector2(300f, 60f), "EQUIPPED", new Color(0.18f, 0.58f, 0.36f), uiFont);
-            Button nextBtn = CreateRoundButton("NextGun", armory.transform, new Vector2(0.5f, 0.5f), new Vector2(280f, 130f), new Vector2(180f, 60f), "NEXT GUN >", new Color(0.24f, 0.28f, 0.36f), uiFont);
+            Button closeArmory = CreateRoundButton("CloseArmory", armory.transform, new Vector2(0f, 1f), new Vector2(120f, -65f), new Vector2(160f, 54f), "← BACK", new Color(0.24f, 0.30f, 0.40f), uiFont);
+            Text aTitle = CreateUIText("ArmoryTitle", armory.transform, new Vector2(0.5f, 1f), new Vector2(0f, -65f), new Vector2(820f, 54f), "VIPER [Pistol] | L$ 350", 30, Color.white, uiFont);
+            Text aStats = CreateUIText("ArmoryStats", armory.transform, new Vector2(0.5f, 1f), new Vector2(0f, -110f), new Vector2(820f, 38f), "DMG: 25 | RPM: 306 | MAG: 17", 22, new Color(0.8f, 0.9f, 1f), uiFont);
 
-            Button finishBtn = CreateRoundButton("FinishBtn", armory.transform, new Vector2(0.5f, 0.5f), new Vector2(-210f, 40f), new Vector2(380f, 56f), "FINISH: FACTORY", new Color(0.28f, 0.26f, 0.42f), uiFont);
-            Button opticBtn = CreateRoundButton("OpticBtn", armory.transform, new Vector2(0.5f, 0.5f), new Vector2(210f, 40f), new Vector2(380f, 56f), "OPTIC: IRONS", new Color(0.22f, 0.28f, 0.38f), uiFont);
-            Button muzzleBtn = CreateRoundButton("MuzzleBtn", armory.transform, new Vector2(0.5f, 0.5f), new Vector2(-210f, -35f), new Vector2(380f, 56f), "MUZZLE: FACTORY", new Color(0.22f, 0.28f, 0.38f), uiFont);
-            Button magBtn = CreateRoundButton("MagBtn", armory.transform, new Vector2(0.5f, 0.5f), new Vector2(210f, -35f), new Vector2(380f, 56f), "MAG: FACTORY", new Color(0.22f, 0.28f, 0.38f), uiFont);
-            Button tracerBtn = CreateRoundButton("TracerBtn", armory.transform, new Vector2(0.5f, 0.5f), new Vector2(-210f, -110f), new Vector2(380f, 56f), "TRACER: GOLD", new Color(0.22f, 0.28f, 0.38f), uiFont);
-            Button throwBtn = CreateRoundButton("GearBtn", armory.transform, new Vector2(0.5f, 0.5f), new Vector2(210f, -110f), new Vector2(380f, 56f), "GEAR: FRAG", new Color(0.22f, 0.34f, 0.28f), uiFont);
+            // Right-Side Stat Comparison Card
+            GameObject statCard = CreateModalCard("StatCardPanel", armory.transform, new Vector2(360f, 340f));
+            RectTransform scRt = statCard.GetComponent<RectTransform>();
+            scRt.anchorMin = new Vector2(1f, 0.5f);
+            scRt.anchorMax = new Vector2(1f, 0.5f);
+            scRt.anchoredPosition = new Vector2(-215f, 20f);
+            Image dmgFill = CreateStatBar(statCard.transform, "DAMAGE", 105f, new Color(0.95f, 0.35f, 0.30f), uiFont);
+            Image rpmFill = CreateStatBar(statCard.transform, "FIRE RATE", 30f, new Color(0.25f, 0.75f, 1f), uiFont);
+            Image magFill = CreateStatBar(statCard.transform, "MAGAZINE", -45f, new Color(0.28f, 0.88f, 0.48f), uiFont);
+            Button actionBtn = CreateRoundButton("BuyEquipGun", statCard.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -120f), new Vector2(300f, 60f), "EQUIPPED", new Color(0.18f, 0.58f, 0.36f), uiFont);
 
-            Button closeArmory = CreateRoundButton("CloseArmory", armory.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -215f), new Vector2(320f, 64f), "BACK TO LOBBY", new Color(0.35f, 0.24f, 0.24f), uiFont);
+            // Bottom Part Slot Selector Dock
+            Button prevBtn = CreateRoundButton("PrevGun", armory.transform, new Vector2(0.5f, 0f), new Vector2(-640f, 70f), new Vector2(165f, 62f), "< PREV", new Color(0.22f, 0.28f, 0.36f), uiFont);
+            Button nextBtn = CreateRoundButton("NextGun", armory.transform, new Vector2(0.5f, 0f), new Vector2(-460f, 70f), new Vector2(165f, 62f), "NEXT >", new Color(0.22f, 0.28f, 0.36f), uiFont);
+            Button finishBtn = CreateRoundButton("FinishBtn", armory.transform, new Vector2(0.5f, 0f), new Vector2(-240f, 70f), new Vector2(240f, 62f), "FINISH: FACTORY", new Color(0.32f, 0.24f, 0.52f), uiFont);
+            Button opticBtn = CreateRoundButton("OpticBtn", armory.transform, new Vector2(0.5f, 0f), new Vector2(10f, 70f), new Vector2(220f, 62f), "OPTIC: IRONS", new Color(0.20f, 0.30f, 0.45f), uiFont);
+            Button muzzleBtn = CreateRoundButton("MuzzleBtn", armory.transform, new Vector2(0.5f, 0f), new Vector2(240f, 70f), new Vector2(215f, 62f), "MUZZLE", new Color(0.20f, 0.30f, 0.45f), uiFont);
+            Button magBtn = CreateRoundButton("MagBtn", armory.transform, new Vector2(0.5f, 0f), new Vector2(465f, 70f), new Vector2(210f, 62f), "MAGAZINE", new Color(0.20f, 0.30f, 0.45f), uiFont);
+            Button tracerBtn = CreateRoundButton("TracerBtn", armory.transform, new Vector2(0f, 0.5f), new Vector2(160f, 50f), new Vector2(220f, 56f), "TRACER: GOLD", new Color(0.22f, 0.28f, 0.38f), uiFont);
+            Button throwBtn = CreateRoundButton("GearBtn", armory.transform, new Vector2(0f, 0.5f), new Vector2(160f, -25f), new Vector2(220f, 56f), "GEAR: FRAG", new Color(0.20f, 0.36f, 0.28f), uiFont);
 
             prevBtn.onClick.AddListener(metaUI.PrevGun);
             nextBtn.onClick.AddListener(metaUI.NextGun);
@@ -518,12 +559,12 @@ namespace ARShooter.Editor
 
             // 2. Supply Drops & Daily Spin Panel
             GameObject supply = CreateModalCard("SupplyPanel", canvasRoot, new Vector2(780f, 480f));
-            CreateUIText("SupplyTitle", supply.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 180f), new Vector2(700f, 55f), "SUPPLY DROPS & DAILY SPIN", 34, new Color(1f, 0.85f, 0.25f), uiFont);
-            Text sCount = CreateUIText("SupplyCount", supply.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 115f), new Vector2(720f, 45f), "DROPS: 2 | L$ 350", 24, Color.white, uiFont);
-            Button chestBtn = CreateRoundButton("ChestBtn", supply.transform, new Vector2(0.5f, 0.5f), new Vector2(-150f, 20f), new Vector2(280f, 76f), "TAP TO OPEN DROP", new Color(0.68f, 0.44f, 0.14f), uiFont);
-            Button spinBtn = CreateRoundButton("SpinBtn", supply.transform, new Vector2(0.5f, 0.5f), new Vector2(150f, 20f), new Vector2(260f, 76f), "DAILY SPIN (FREE)", new Color(0.22f, 0.48f, 0.82f), uiFont);
-            Text sResult = CreateUIText("SupplyResult", supply.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -75f), new Vector2(720f, 60f), "Tap chest 4x to boost rarity odds!", 24, new Color(0.85f, 0.96f, 1f), uiFont);
-            Button closeSupply = CreateRoundButton("CloseSupply", supply.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -165f), new Vector2(300f, 60f), "BACK", new Color(0.32f, 0.34f, 0.40f), uiFont);
+            Button closeSupply = CreateRoundButton("CloseSupply", supply.transform, new Vector2(0f, 1f), new Vector2(100f, -45f), new Vector2(140f, 46f), "← BACK", new Color(0.26f, 0.32f, 0.42f), uiFont);
+            CreateUIText("SupplyTitle", supply.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 175f), new Vector2(540f, 55f), "SUPPLY DROPS & DAILY SPIN", 32, new Color(1f, 0.85f, 0.25f), uiFont);
+            Text sCount = CreateUIText("SupplyCount", supply.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 110f), new Vector2(720f, 45f), "DROPS: 2 | L$ 350", 24, Color.white, uiFont);
+            Button chestBtn = CreateRoundButton("ChestBtn", supply.transform, new Vector2(0.5f, 0.5f), new Vector2(-150f, 10f), new Vector2(280f, 76f), "TAP TO OPEN DROP", new Color(0.68f, 0.44f, 0.14f), uiFont);
+            Button spinBtn = CreateRoundButton("SpinBtn", supply.transform, new Vector2(0.5f, 0.5f), new Vector2(150f, 10f), new Vector2(260f, 76f), "DAILY SPIN (FREE)", new Color(0.22f, 0.48f, 0.82f), uiFont);
+            Text sResult = CreateUIText("SupplyResult", supply.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -100f), new Vector2(720f, 60f), "Tap chest 4x to boost rarity odds!", 24, new Color(0.85f, 0.96f, 1f), uiFont);
 
             chestBtn.onClick.AddListener(metaUI.TapSupplyChest);
             spinBtn.onClick.AddListener(metaUI.SpinDaily);
@@ -531,14 +572,14 @@ namespace ARShooter.Editor
             supply.SetActive(false);
 
             // 3. Settings & Safety Panel
-            GameObject settings = CreateModalCard("SettingsPanel", canvasRoot, new Vector2(780f, 540f));
-            CreateUIText("SettingsTitle", settings.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 210f), new Vector2(680f, 55f), "SETTINGS & SAFETY", 34, Color.white, uiFont);
-            Button hfBtn = CreateRoundButton("HideFlashesBtn", settings.transform, new Vector2(0.5f, 0.5f), new Vector2(-180f, 115f), new Vector2(330f, 60f), "HIDE FLASHES: OFF", new Color(0.22f, 0.28f, 0.36f), uiFont);
-            Button vibBtn = CreateRoundButton("VibrationBtn", settings.transform, new Vector2(0.5f, 0.5f), new Vector2(180f, 115f), new Vector2(330f, 60f), "VIBRATION: ON", new Color(0.22f, 0.28f, 0.36f), uiFont);
-            Button fpsBtn = CreateRoundButton("FpsBtn", settings.transform, new Vector2(0.5f, 0.5f), new Vector2(-180f, 35f), new Vector2(330f, 60f), "TARGET FPS: 60", new Color(0.22f, 0.28f, 0.36f), uiFont);
-            Button crossBtn = CreateRoundButton("CrossBtn", settings.transform, new Vector2(0.5f, 0.5f), new Vector2(180f, 35f), new Vector2(330f, 60f), "CENTER CROSSHAIR: OFF", new Color(0.22f, 0.28f, 0.36f), uiFont);
-            Text rulesTxt = CreateUIText("SafetyRulesText", settings.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -75f), new Vector2(700f, 95f), "Safety rules", 22, new Color(0.88f, 0.92f, 1f), uiFont);
-            Button closeSettings = CreateRoundButton("CloseSettings", settings.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -195f), new Vector2(300f, 60f), "BACK", new Color(0.32f, 0.34f, 0.40f), uiFont);
+            GameObject settings = CreateModalCard("SettingsPanel", canvasRoot, new Vector2(780f, 520f));
+            Button closeSettings = CreateRoundButton("CloseSettings", settings.transform, new Vector2(0f, 1f), new Vector2(100f, -45f), new Vector2(140f, 46f), "← BACK", new Color(0.26f, 0.32f, 0.42f), uiFont);
+            CreateUIText("SettingsTitle", settings.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 195f), new Vector2(540f, 55f), "SETTINGS & SAFETY", 34, Color.white, uiFont);
+            Button hfBtn = CreateRoundButton("HideFlashesBtn", settings.transform, new Vector2(0.5f, 0.5f), new Vector2(-180f, 100f), new Vector2(330f, 60f), "HIDE FLASHES: OFF", new Color(0.22f, 0.28f, 0.36f), uiFont);
+            Button vibBtn = CreateRoundButton("VibrationBtn", settings.transform, new Vector2(0.5f, 0.5f), new Vector2(180f, 100f), new Vector2(330f, 60f), "VIBRATION: ON", new Color(0.22f, 0.28f, 0.36f), uiFont);
+            Button fpsBtn = CreateRoundButton("FpsBtn", settings.transform, new Vector2(0.5f, 0.5f), new Vector2(-180f, 20f), new Vector2(330f, 60f), "TARGET FPS: 60", new Color(0.22f, 0.28f, 0.36f), uiFont);
+            Button crossBtn = CreateRoundButton("CrossBtn", settings.transform, new Vector2(0.5f, 0.5f), new Vector2(180f, 20f), new Vector2(330f, 60f), "CENTER CROSSHAIR: OFF", new Color(0.22f, 0.28f, 0.36f), uiFont);
+            Text rulesTxt = CreateUIText("SafetyRulesText", settings.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -110f), new Vector2(700f, 95f), "Safety rules", 22, new Color(0.88f, 0.92f, 1f), uiFont);
 
             hfBtn.onClick.AddListener(metaUI.ToggleHideFlashes);
             vibBtn.onClick.AddListener(metaUI.ToggleVibration);
@@ -546,6 +587,20 @@ namespace ARShooter.Editor
             crossBtn.onClick.AddListener(metaUI.ToggleCrosshair);
             closeSettings.onClick.AddListener(metaUI.CloseAll);
             settings.SetActive(false);
+
+            // 4. 50-Tier Season Pass Modal
+            GameObject pass = CreateModalCard("PassPanel", canvasRoot, new Vector2(780f, 440f));
+            Button closePass = CreateRoundButton("ClosePass", pass.transform, new Vector2(0f, 1f), new Vector2(100f, -45f), new Vector2(140f, 46f), "← BACK", new Color(0.26f, 0.32f, 0.42f), uiFont);
+            closePass.onClick.AddListener(metaUI.CloseAll);
+            CreateUIText("PassTitle", pass.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 145f), new Vector2(620f, 55f), "SEASON 1 SHAKA PASS (50 TIERS)", 32, new Color(0.35f, 0.85f, 1f), uiFont);
+            Text passTxt = CreateUIText("PassTierText", pass.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 35f), new Vector2(720f, 90f), "TIER 1 / 50", 24, Color.white, uiFont);
+            Image passBg = CreatePanel("PassBarBg", pass.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Color(0.15f, 0.18f, 0.25f));
+            passBg.rectTransform.anchoredPosition = new Vector2(0f, -60f);
+            passBg.rectTransform.sizeDelta = new Vector2(620f, 26f);
+            Image passFill = CreatePanel("PassBarFill", passBg.transform, Vector2.zero, Vector2.one, new Color(0.2f, 0.8f, 1f));
+            passFill.type = Image.Type.Filled;
+            passFill.fillMethod = Image.FillMethod.Horizontal;
+            pass.SetActive(false);
 
             metaUI.ConfigureReferences(
                 weaponCtrl, throwSys,
@@ -557,6 +612,19 @@ namespace ARShooter.Editor
                 settings, hfBtn.GetComponentInChildren<Text>(), vibBtn.GetComponentInChildren<Text>(),
                 fpsBtn.GetComponentInChildren<Text>(), crossBtn.GetComponentInChildren<Text>(), rulesTxt
             );
+            metaUI.ConfigureExtraRefs(dmgFill, rpmFill, magFill, pass, passTxt, passFill);
+        }
+
+        private static Image CreateStatBar(Transform parent, string label, float yPos, Color fillCol, Font uiFont)
+        {
+            CreateUIText($"Lbl_{label}", parent, new Vector2(0.5f, 0.5f), new Vector2(-95f, yPos + 22f), new Vector2(140f, 28f), label, 18, new Color(0.85f, 0.9f, 1f), uiFont);
+            Image bg = CreatePanel($"Bg_{label}", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Color(0.14f, 0.17f, 0.24f));
+            bg.rectTransform.anchoredPosition = new Vector2(0f, yPos - 4f);
+            bg.rectTransform.sizeDelta = new Vector2(300f, 16f);
+            Image fill = CreatePanel($"Fill_{label}", bg.transform, Vector2.zero, Vector2.one, fillCol);
+            fill.type = Image.Type.Filled;
+            fill.fillMethod = Image.FillMethod.Horizontal;
+            return fill;
         }
 
         private static GameObject CreateModalCard(string name, Transform parent, Vector2 size)

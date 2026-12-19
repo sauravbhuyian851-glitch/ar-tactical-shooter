@@ -3,8 +3,8 @@ using UnityEngine;
 namespace ARShooter.Weapon
 {
     /// <summary>
-    /// Dynamically builds and skins the 3D weapon viewmodel from GunDefinition + GunLoadout,
-    /// including Gunsmith attachments (Optics, Muzzles, Grips, Lasers) and animated finishes.
+    /// Dynamically builds and skins detailed 3D weapon viewmodels from GunDefinition + GunLoadout,
+    /// exposing Magazine and Slide/Bolt transforms for live firing blowback and reload animations.
     /// </summary>
     public class WeaponModelBuilder : MonoBehaviour
     {
@@ -17,6 +17,10 @@ namespace ARShooter.Weapon
 
         public Transform MuzzlePoint => _muzzlePoint;
         public GameObject MuzzleFlash => _muzzleFlash;
+        public Transform MagazineTransform { get; private set; }
+        public Vector3 MagazineRestLocalPos { get; private set; }
+        public Transform SlideBoltTransform { get; private set; }
+        public Vector3 SlideRestLocalPos { get; private set; }
 
         private void Update()
         {
@@ -47,6 +51,9 @@ namespace ARShooter.Weapon
             {
                 Destroy(transform.GetChild(i).gameObject);
             }
+            MagazineTransform = null;
+            SlideBoltTransform = null;
+            _tacticalLaser = null;
 
             _activeFinish = WeaponCatalog.GetFinish(loadout?.finishId ?? "factory");
             _primaryMat = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = _activeFinish.primaryColor };
@@ -54,6 +61,7 @@ namespace ARShooter.Weapon
             Material darkMat = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = new Color(0.08f, 0.09f, 0.11f) };
             Material armorMat = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = new Color(0.20f, 0.25f, 0.30f) };
             Material opticGlow = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { color = new Color(0.2f, 1f, 0.45f) };
+            Material glassMat = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { color = new Color(0.25f, 0.65f, 0.95f, 0.45f) };
 
             float barrelLen = def.barrelLength;
             if (!evenFooting && loadout != null)
@@ -63,30 +71,59 @@ namespace ARShooter.Weapon
             }
 
             bool isPistol = def.gunClass == GunClass.Pistol;
+            bool isShotgun = def.gunClass == GunClass.Shotgun;
             bool isHeavy = def.gunClass == GunClass.Heavy;
 
             // Core Receiver
-            Vector3 recScale = isPistol ? new Vector3(0.036f, 0.048f, 0.18f)
+            Vector3 recScale = isPistol ? new Vector3(0.036f, 0.044f, 0.18f)
                              : isHeavy  ? new Vector3(0.075f, 0.095f, 0.32f)
-                                        : new Vector3(0.054f, 0.070f, 0.25f);
+                                        : new Vector3(0.054f, 0.068f, 0.25f);
             CreatePart("Receiver", Vector3.zero, recScale, _primaryMat);
             CreatePart("TopRail", new Vector3(0f, recScale.y * 0.56f, 0.02f), new Vector3(0.032f, 0.010f, recScale.z * 1.1f), _secondaryMat);
+            CreatePart("TriggerGuard", new Vector3(0f, -recScale.y * 0.55f, -0.02f), new Vector3(0.016f, 0.022f, 0.048f), darkMat);
 
-            // Grip & Magazine
+            // Animated Slide / Charging Bolt
+            Vector3 slidePos = isPistol ? new Vector3(0f, 0.018f, 0f) : new Vector3(0.026f, 0.012f, -0.02f);
+            Vector3 slideScale = isPistol ? new Vector3(0.038f, 0.024f, 0.185f) : new Vector3(0.014f, 0.016f, 0.075f);
+            GameObject slideGo = CreatePart("SlideBolt", slidePos, slideScale, _secondaryMat);
+            SlideBoltTransform = slideGo.transform;
+            SlideRestLocalPos = slidePos;
+
+            // Grip & Animated Magazine
             CreatePart("PistolGrip", new Vector3(0f, -0.065f, -recScale.z * 0.28f), new Vector3(0.032f, 0.082f, 0.040f), darkMat, new Vector3(18f, 0f, 0f));
+
+            float magScale = (!evenFooting && loadout?.magazine == MagType.ExtendedMag) ? 1.35f : 1.0f;
+            Vector3 magPos = isPistol
+                ? new Vector3(0f, -0.072f, -recScale.z * 0.29f)
+                : new Vector3(0f, -0.085f * magScale, 0.045f);
+            Vector3 magDims = isPistol
+                ? new Vector3(0.024f, 0.075f * magScale, 0.032f)
+                : new Vector3(0.034f, 0.11f * magScale, 0.058f);
+            GameObject magGo = CreatePart("Magazine", magPos, magDims, _secondaryMat, new Vector3(isPistol ? 18f : -8f, 0f, 0f));
+            MagazineTransform = magGo.transform;
+            MagazineRestLocalPos = magPos;
 
             if (!isPistol)
             {
-                float magScale = (!evenFooting && loadout?.magazine == MagType.ExtendedMag) ? 1.35f : 1.0f;
-                CreatePart("Magazine", new Vector3(0f, -0.085f * magScale, 0.045f), new Vector3(0.034f, 0.11f * magScale, 0.058f), _secondaryMat, new Vector3(-8f, 0f, 0f));
                 CreatePart("Stock", new Vector3(0f, -0.008f, -recScale.z * 0.68f), new Vector3(0.040f, 0.082f, 0.15f), _secondaryMat);
                 CreatePart("Handguard", new Vector3(0f, 0.006f, recScale.z * 0.58f), new Vector3(0.048f, 0.052f, barrelLen * 0.55f), _primaryMat);
             }
 
+            if (isShotgun)
+            {
+                CreatePart("UnderTube", new Vector3(0f, -0.016f, recScale.z * 0.5f + barrelLen * 0.42f), new Vector3(0.024f, 0.024f, barrelLen * 0.8f), darkMat);
+                CreatePart("PumpGrip", new Vector3(0f, -0.022f, recScale.z * 0.65f), new Vector3(0.042f, 0.038f, 0.12f), _secondaryMat);
+            }
+
             // Barrel
             float barrelZ = recScale.z * 0.5f + barrelLen * 0.5f;
-            float barrelThickness = def.fireMode == FireMode.Rocket ? 0.055f : 0.020f;
+            float barrelThickness = def.fireMode == FireMode.Rocket ? 0.060f : 0.020f;
             CreatePart("Barrel", new Vector3(0f, 0.012f, barrelZ), new Vector3(barrelThickness, barrelThickness, barrelLen), _secondaryMat);
+
+            if (def.fireMode == FireMode.Rocket)
+            {
+                CreatePart("RocketBell", new Vector3(0f, 0.012f, -recScale.z * 0.6f), new Vector3(0.072f, 0.072f, 0.08f), darkMat);
+            }
 
             // Muzzle Attachment
             float muzzleZ = recScale.z * 0.5f + barrelLen;
@@ -104,7 +141,7 @@ namespace ARShooter.Weapon
 
             // Optic Attachment
             OpticType opticType = (!evenFooting && loadout != null) ? loadout.optic : OpticType.Irons;
-            BuildOptic(opticType, recScale.y * 0.65f, darkMat, _secondaryMat, opticGlow);
+            BuildOptic(opticType, recScale.y * 0.65f, darkMat, _secondaryMat, opticGlow, glassMat);
 
             // Underbarrel Grip / Laser
             if (!evenFooting && loadout != null && !isPistol)
@@ -124,7 +161,7 @@ namespace ARShooter.Weapon
                 }
             }
 
-            // Armored Left Arm & Glove (matches tactical FPS viewmodel)
+            // Armored Left Arm & Glove
             if (!isPistol)
             {
                 CreatePart("LeftForearm", new Vector3(-0.095f, -0.085f, 0.02f), new Vector3(0.062f, 0.062f, 0.24f), armorMat, new Vector3(-18f, 22f, 0f));
@@ -149,7 +186,7 @@ namespace ARShooter.Weapon
             _muzzleFlash.SetActive(false);
         }
 
-        private void BuildOptic(OpticType optic, float topY, Material darkMat, Material accentMat, Material glowMat)
+        private void BuildOptic(OpticType optic, float topY, Material darkMat, Material accentMat, Material glowMat, Material glassMat)
         {
             if (optic == OpticType.Irons)
             {
@@ -165,13 +202,14 @@ namespace ARShooter.Weapon
                 CreatePart("OpticFrameL", new Vector3(-0.018f, topY + 0.018f, 0.01f), new Vector3(0.005f, 0.030f, 0.042f), darkMat);
                 CreatePart("OpticFrameR", new Vector3(0.018f, topY + 0.018f, 0.01f), new Vector3(0.005f, 0.030f, 0.042f), darkMat);
                 CreatePart("OpticTop", new Vector3(0f, topY + 0.034f, 0.01f), new Vector3(0.042f, 0.005f, 0.042f), darkMat);
-                CreatePart("RedDot", new Vector3(0f, topY + 0.018f, 0.01f), new Vector3(0.005f, 0.005f, 0.005f), new Material(Shader.Find("Universal Render Pipeline/Unlit")) { color = Color.red });
+                CreatePart("OpticLens", new Vector3(0f, topY + 0.018f, 0.01f), new Vector3(0.030f, 0.026f, 0.002f), glassMat);
+                CreatePart("RedDot", new Vector3(0f, topY + 0.018f, 0.012f), new Vector3(0.005f, 0.005f, 0.005f), new Material(Shader.Find("Universal Render Pipeline/Unlit")) { color = Color.red });
                 return;
             }
 
-            // Ranger 3x / Longshot 6x / Datascope
             float scopeLen = optic == OpticType.Longshot6x ? 0.16f : 0.11f;
             CreatePart("ScopeTube", new Vector3(0f, topY + 0.022f, 0.01f), new Vector3(0.032f, 0.032f, scopeLen), accentMat);
+            CreatePart("ScopeLens", new Vector3(0f, topY + 0.022f, 0.01f + scopeLen * 0.51f), new Vector3(0.024f, 0.024f, 0.003f), glassMat);
             if (optic == OpticType.Datascope)
             {
                 CreatePart("DataBar", new Vector3(0.020f, topY + 0.026f, 0.01f), new Vector3(0.008f, 0.014f, 0.06f), glowMat);

@@ -64,6 +64,10 @@ namespace ARShooter.UI
         [SerializeField] private GameObject combatHudGroup;
         [SerializeField] private GameObject lobbyOverlay;
         [SerializeField] private GameObject safetyConfirmModal;
+        [SerializeField] private GameObject tagCardBanner;
+        [SerializeField] private Text tagCardTitleText;
+        [SerializeField] private Text tagCardSubText;
+        [SerializeField] private Image eliminatedGrayscaleOverlay;
         [SerializeField] private GameObject pauseOverlay;
         [SerializeField] private Button resumeButton;
         [SerializeField] private Button recenterGyroButton;
@@ -157,6 +161,13 @@ namespace ARShooter.UI
             return f;
         }
 
+        public void ConfigureTagCardAndElimOverlay(GameObject tagBanner, Text tagTitle, Text tagSub, Image grayOverlay)
+        {
+            tagCardBanner = tagBanner;
+            tagCardTitleText = tagTitle;
+            tagCardSubText = tagSub;
+            eliminatedGrayscaleOverlay = grayOverlay;
+        }
         public void ConfigureReferences(
             WeaponController weaponCtrl, ThrowableSystem throwSys, PvPMatchController matchCtrl,
             SafetyMonitor safety, OpponentVisionDetector vision, ARCameraPermissionHelper camHelper,
@@ -246,7 +257,7 @@ namespace ARShooter.UI
             foreach (Image img in GetComponentsInChildren<Image>(true))
             {
                 string n = img.gameObject.name;
-                if (img.sprite == null && (n.EndsWith("Panel") || n.EndsWith("Overlay") || n.EndsWith("Modal") || n == "FeedPillBg") && n != "LobbyOverlay")
+                if (img.sprite == null && (n.EndsWith("Panel") || n.EndsWith("Overlay") || n.EndsWith("Modal") || n == "FeedPillBg" || n == "TagCardBanner") && n != "LobbyOverlay" && n != "ArmoryPanel")
                 {
                     img.sprite = rounded;
                     img.type = Image.Type.Sliced;
@@ -316,9 +327,23 @@ namespace ARShooter.UI
                 GameManager.Instance.OnFeedBanner += SetFeedPill;
                 GameManager.Instance.OnPlayerDamaged += FlashDamageVignette;
                 GameManager.Instance.OnPauseChanged += HandlePauseChanged;
-                GameManager.Instance.OnMatchStarted += () => { if (combatHudGroup != null) combatHudGroup.SetActive(true); };
-                GameManager.Instance.OnPlayerEliminated += () => ShowSummary("ELIMINATED");
+                GameManager.Instance.OnMatchStarted += () =>
+                {
+                    if (combatHudGroup != null) combatHudGroup.SetActive(true);
+                    if (tagCardBanner != null) tagCardBanner.SetActive(false);
+                    SetAlpha(eliminatedGrayscaleOverlay, 0f);
+                };
+                GameManager.Instance.OnPlayerEliminated += () =>
+                {
+                    SetAlpha(eliminatedGrayscaleOverlay, 0.55f);
+                    ShowSummary("ELIMINATED");
+                };
                 GameManager.Instance.OnMatchEnded += () => ShowSummary("VICTORY");
+            }
+
+            if (matchController != null)
+            {
+                matchController.OnTaggedByCard += caller => StartCoroutine(ShowTagCardRoutine(caller));
             }
 
             if (GameSettings.Instance != null) GameSettings.Instance.OnSettingsChanged += RefreshSettingsVisuals;
@@ -491,16 +516,28 @@ namespace ARShooter.UI
             }
         }
 
+        private IEnumerator ShowTagCardRoutine(string caller)
+        {
+            if (tagCardBanner == null) yield break;
+            if (tagCardTitleText != null) tagCardTitleText.text = $"TAGGED BY {caller}";
+            if (tagCardSubText != null) tagCardSubText.text = "RESPAWNING / MATCH SUMMARY";
+            tagCardBanner.SetActive(true);
+            yield return new WaitForSeconds(2.0f);
+            tagCardBanner.SetActive(false);
+        }
+
         private void HideTransientElements()
         {
             if (reloadPromptText != null) reloadPromptText.gameObject.SetActive(false);
             if (safetyAlertText != null) safetyAlertText.gameObject.SetActive(false);
             if (datascopeText != null) datascopeText.gameObject.SetActive(false);
             if (hitMarkerImage != null) hitMarkerImage.gameObject.SetActive(false);
+            if (tagCardBanner != null) tagCardBanner.SetActive(false);
             if (pauseOverlay != null) pauseOverlay.SetActive(false);
             if (summaryOverlay != null) summaryOverlay.SetActive(false);
             SetAlpha(damageVignetteImage, 0f);
             SetAlpha(flashOverlayImage, 0f);
+            SetAlpha(eliminatedGrayscaleOverlay, 0f);
         }
 
         private static void SetAlpha(Image img, float a)

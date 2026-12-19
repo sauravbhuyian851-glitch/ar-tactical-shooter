@@ -50,6 +50,15 @@ namespace ARShooter.UI
 
         private static readonly string[] TracerKeys = { "gold", "cobalt", "teal", "signal", "violet", "lime" };
 
+        private void Start()
+        {
+            Sprite white = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, 4, 4), new Vector2(0.5f, 0.5f));
+            if (dmgBarFill != null) dmgBarFill.sprite = white;
+            if (rpmBarFill != null) rpmBarFill.sprite = white;
+            if (magBarFill != null) magBarFill.sprite = white;
+            if (passProgressFill != null) passProgressFill.sprite = white;
+        }
+
         public void ConfigureReferences(
             WeaponController w, ThrowableSystem t,
             GameObject armory, Text aTitle, Text aStats, Text aAction,
@@ -81,21 +90,47 @@ namespace ARShooter.UI
             safetyRulesText = rulesTxt;
         }
 
-        [Header("Squad Panel")]
+        [Header("Armory Stat Bars")]
+        [SerializeField] private Image dmgBarFill;
+        [SerializeField] private Image rpmBarFill;
+        [SerializeField] private Image magBarFill;
+
+        [Header("Squad & Pass Panels")]
         [SerializeField] private GameObject squadPanel;
+        [SerializeField] private GameObject passPanel;
+        [SerializeField] private Text passTierText;
+        [SerializeField] private Image passProgressFill;
 
         public bool IsAnyPanelOpen =>
             (armoryPanel != null && armoryPanel.activeSelf) ||
             (supplyPanel != null && supplyPanel.activeSelf) ||
             (settingsPanel != null && settingsPanel.activeSelf) ||
-            (squadPanel != null && squadPanel.activeSelf);
+            (squadPanel != null && squadPanel.activeSelf) ||
+            (passPanel != null && passPanel.activeSelf);
 
         public void SetSquadPanel(GameObject squad) => squadPanel = squad;
+
+        public void ConfigureExtraRefs(Image dmgBar, Image rpmBar, Image magBar, GameObject passObj, Text passTxt, Image passFill)
+        {
+            dmgBarFill = dmgBar;
+            rpmBarFill = rpmBar;
+            magBarFill = magBar;
+            passPanel = passObj;
+            passTierText = passTxt;
+            passProgressFill = passFill;
+        }
 
         public void OpenSquad()
         {
             CloseAll();
             if (squadPanel != null) squadPanel.SetActive(true);
+        }
+
+        public void OpenPass()
+        {
+            CloseAll();
+            if (passPanel != null) passPanel.SetActive(true);
+            RefreshPassView();
         }
 
         public void OpenArmory()
@@ -126,6 +161,7 @@ namespace ARShooter.UI
             if (supplyPanel != null) supplyPanel.SetActive(false);
             if (settingsPanel != null) settingsPanel.SetActive(false);
             if (squadPanel != null) squadPanel.SetActive(false);
+            if (passPanel != null) passPanel.SetActive(false);
         }
 
         public void NextGun()
@@ -304,6 +340,21 @@ namespace ARShooter.UI
 
             if (throwableLabelText != null && throwableSystem != null)
                 throwableLabelText.text = $"GEAR: {throwableSystem.EquippedType}";
+
+            if (dmgBarFill != null) dmgBarFill.fillAmount = Mathf.Clamp01(g.baseDamage / 188f);
+            if (rpmBarFill != null) rpmBarFill.fillAmount = Mathf.Clamp01(g.rpm / 900f);
+            if (magBarFill != null) magBarFill.fillAmount = Mathf.Clamp01(g.magSize / 46f);
+        }
+
+        private void RefreshPassView()
+        {
+            if (ProgressionManager.Instance == null) return;
+            int xp = ProgressionManager.Instance.PassXP;
+            int tier = Mathf.Clamp(1 + (xp / 100), 1, 50);
+            if (passTierText != null)
+                passTierText.text = $"SEASON 1 SHAKA PASS  ·  TIER {tier} / 50  ({xp % 100}/100 XP)\nTIER 50 ELITE UNLOCK: CARACAL CLASSIFIED RIFLE";
+            if (passProgressFill != null)
+                passProgressFill.fillAmount = tier / 50f;
         }
 
         private void RefreshSupplyView()

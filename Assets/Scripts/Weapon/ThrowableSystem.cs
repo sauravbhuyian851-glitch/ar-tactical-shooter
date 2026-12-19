@@ -78,6 +78,7 @@ namespace ARShooter.Weapon
             if (type == ThrowableType.FragGrenade)
             {
                 ProceduralSFX.Instance?.PlayExplosion();
+                SpawnFragBlastRing(detonatePos);
                 TargetDrone[] drones = FindObjectsOfType<TargetDrone>();
                 foreach (var d in drones)
                 {
@@ -97,6 +98,19 @@ namespace ARShooter.Weapon
             {
                 SpawnSmokeCloud(detonatePos);
             }
+        }
+
+        private static void SpawnFragBlastRing(Vector3 center)
+        {
+            GameObject blast = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            Destroy(blast.GetComponent<Collider>());
+            blast.transform.position = center;
+            blast.transform.localScale = Vector3.one * 0.4f;
+            blast.GetComponent<Renderer>().material = new Material(Shader.Find("Universal Render Pipeline/Unlit"))
+            {
+                color = new Color(1f, 0.55f, 0.15f, 0.7f)
+            };
+            Destroy(blast, 0.25f);
         }
 
         private static void SpawnSmokeCloud(Vector3 center)
