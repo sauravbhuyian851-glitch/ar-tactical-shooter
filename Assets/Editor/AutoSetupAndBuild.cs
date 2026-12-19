@@ -6,7 +6,6 @@ using UnityEditor.XR.Management;
 using UnityEditor.XR.Management.Metadata;
 using UnityEngine;
 using UnityEngine.EventSystems;
-using UnityEngine.InputSystem.UI;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
@@ -149,19 +148,6 @@ namespace ARShooter.Editor
             PlayerSettings.allowedAutorotateToLandscapeLeft = true;
             PlayerSettings.allowedAutorotateToLandscapeRight = true;
 
-            // Enable Both Old (Input.gyro) and New Input System (TrackedPoseDriver + UI)
-            var playerSettingsAssets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset");
-            if (playerSettingsAssets != null && playerSettingsAssets.Length > 0)
-            {
-                SerializedObject ps = new SerializedObject(playerSettingsAssets[0]);
-                SerializedProperty inputProp = ps.FindProperty("activeInputHandler");
-                if (inputProp != null)
-                {
-                    inputProp.intValue = 2; // Both
-                    ps.ApplyModifiedPropertiesWithoutUndo();
-                }
-            }
-
             // Android (OpenGLES3 required by ARCore)
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.arshooter.tactical");
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
@@ -252,7 +238,6 @@ namespace ARShooter.Editor
             arCamGo.AddComponent<AudioListener>();
             ARCameraManager arCamManager = arCamGo.AddComponent<ARCameraManager>();
             arCamGo.AddComponent<ARCameraBackground>();
-            arCamGo.AddComponent<UnityEngine.InputSystem.XR.TrackedPoseDriver>();
             xrOrigin.Camera = cam;
 
             // Fallback WebCam Background Canvas (renders behind 3D scene if ARCore is unavailable)
@@ -283,12 +268,12 @@ namespace ARShooter.Editor
             PvPMatchController matchCtrl = systemsGo.AddComponent<PvPMatchController>();
             matchCtrl.SetReferences(relayClient, weaponCtrl, spawner);
 
-            // HUD + Lobby + EventSystem (New Input System UI Module)
+            // HUD + Lobby + EventSystem (Legacy StandaloneInputModule matches activeInputHandler=0)
             BuildHUDCanvas(weaponCtrl, visionDetector, relayClient, matchCtrl);
 
             GameObject eventSysGo = new GameObject("EventSystem");
             eventSysGo.AddComponent<EventSystem>();
-            eventSysGo.AddComponent<InputSystemUIInputModule>();
+            eventSysGo.AddComponent<StandaloneInputModule>();
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };

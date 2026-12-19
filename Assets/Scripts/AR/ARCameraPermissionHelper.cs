@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.XR;
 using UnityEngine.XR.ARFoundation;
 #if UNITY_ANDROID
 using UnityEngine.Android;
@@ -8,7 +9,7 @@ using UnityEngine.Android;
 namespace ARShooter.AR
 {
     /// <summary>
-    /// Ensures runtime camera permissions are granted, activates ARSession,
+    /// Ensures runtime camera permissions are granted, activates ARSession + 6DoF XR pose,
     /// and automatically falls back to rear WebCamTexture + Gyroscope if ARCore/ARKit
     /// is unavailable or slow to initialize on the device.
     /// </summary>
@@ -66,7 +67,11 @@ namespace ARShooter.AR
 
         private void Update()
         {
-            if (!_arFrameReceived && !_fallbackActive && HasCameraPermission())
+            if (_arFrameReceived)
+            {
+                UpdateARDevicePose();
+            }
+            else if (!_fallbackActive && HasCameraPermission())
             {
                 _arWaitTimer += Time.deltaTime;
                 bool unsupported = ARSession.state == ARSessionState.Unsupported
@@ -81,6 +86,22 @@ namespace ARShooter.AR
             {
                 UpdateFallbackCameraAspect();
                 UpdateGyroRotation();
+            }
+        }
+
+        private void UpdateARDevicePose()
+        {
+            if (mainCamera == null) return;
+            InputDevice device = InputDevices.GetDeviceAtXRNode(XRNode.CenterEye);
+            if (!device.isValid) return;
+
+            if (device.TryGetFeatureValue(CommonUsages.centerEyePosition, out Vector3 pos))
+            {
+                mainCamera.transform.localPosition = pos;
+            }
+            if (device.TryGetFeatureValue(CommonUsages.centerEyeRotation, out Quaternion rot))
+            {
+                mainCamera.transform.localRotation = rot;
             }
         }
 
