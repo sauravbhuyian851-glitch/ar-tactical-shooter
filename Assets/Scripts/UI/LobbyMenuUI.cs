@@ -2,12 +2,13 @@ using UnityEngine;
 using UnityEngine.UI;
 using ARShooter.Core;
 using ARShooter.Networking;
+using ARShooter.Weapon;
 
 namespace ARShooter.UI
 {
     /// <summary>
-    /// Home Lobby with Check-Your-Surroundings safety gate, Solo/Practice/FFA/3v3 modes,
-    /// Armory Rules (Even Footing) toggle, and navigation to Armory, Supply Drops, and Settings.
+    /// Clean Light Wars-style Home Screen with Top Header, Center Gun Showcase tag,
+    /// Bottom Action Bar, and Squad Room modal navigation.
     /// </summary>
     public class LobbyMenuUI : MonoBehaviour
     {
@@ -17,8 +18,14 @@ namespace ARShooter.UI
         [SerializeField] private PvPMatchController matchController;
         [SerializeField] private ArmoryAndMetaUI metaUI;
 
+        [SerializeField] private Text homeBucksText;
+        [SerializeField] private Text homeDropsText;
+        [SerializeField] private Text homeGunText;
+        [SerializeField] private Text homeRankText;
+
         [SerializeField] private Button soloButton;
         [SerializeField] private Button practiceButton;
+        [SerializeField] private Button openSquadButton;
         [SerializeField] private Button createFFAButton;
         [SerializeField] private Button createTeamsButton;
         [SerializeField] private Button joinRoomButton;
@@ -41,7 +48,8 @@ namespace ARShooter.UI
         public void ConfigureReferences(
             GameObject root, GameObject safetyModal,
             PvPRelayClient relay, PvPMatchController match, ArmoryAndMetaUI meta,
-            Button soloBtn, Button practiceBtn, Button ffaBtn, Button teamsBtn, Button joinBtn,
+            Text bucksTxt, Text dropsTxt, Text gunTxt, Text rankTxt,
+            Button soloBtn, Button practiceBtn, Button squadBtn, Button ffaBtn, Button teamsBtn, Button joinBtn,
             Button rulesBtn, Text rulesLbl, Button teamBtn, Text teamLbl,
             Button armoryBtn, Button supplyBtn, Button settingsBtn, Button confirmSafeBtn,
             InputField codeInput, InputField urlInput, Text status)
@@ -51,8 +59,13 @@ namespace ARShooter.UI
             relayClient = relay;
             matchController = match;
             metaUI = meta;
+            homeBucksText = bucksTxt;
+            homeDropsText = dropsTxt;
+            homeGunText = gunTxt;
+            homeRankText = rankTxt;
             soloButton = soloBtn;
             practiceButton = practiceBtn;
+            openSquadButton = squadBtn;
             createFFAButton = ffaBtn;
             createTeamsButton = teamsBtn;
             joinRoomButton = joinBtn;
@@ -73,6 +86,12 @@ namespace ARShooter.UI
         {
             if (safetyConfirmModal != null) safetyConfirmModal.SetActive(false);
 
+            if (ProgressionManager.Instance != null)
+            {
+                ProgressionManager.Instance.OnProgressionChanged += RefreshHomeLabels;
+            }
+            RefreshHomeLabels();
+
             if (soloButton != null)
                 soloButton.onClick.AddListener(() => RunWithSafetyCheck(() =>
                 {
@@ -86,6 +105,9 @@ namespace ARShooter.UI
                     if (panelRoot != null) panelRoot.SetActive(false);
                     matchController?.StartSoloOrPractice(MatchMode.Practice);
                 }));
+
+            if (openSquadButton != null)
+                openSquadButton.onClick.AddListener(() => metaUI?.OpenSquad());
 
             if (armoryRulesButton != null && matchController != null)
                 armoryRulesButton.onClick.AddListener(() =>
@@ -159,6 +181,21 @@ namespace ARShooter.UI
             }
         }
 
+        private void RefreshHomeLabels()
+        {
+            var prog = ProgressionManager.Instance;
+            if (prog == null) return;
+            if (homeBucksText != null) homeBucksText.text = $"L$ {prog.LBucks}";
+            if (homeDropsText != null) homeDropsText.text = $"DROPS ({prog.SupplyDropsAvailable})";
+            if (homeRankText != null) homeRankText.text = $"RANK: {prog.GetRankTitle()}";
+            if (homeGunText != null)
+            {
+                var g = WeaponCatalog.GetGun(prog.ActiveLoadout.gunId);
+                var f = WeaponCatalog.GetFinish(prog.ActiveLoadout.finishId);
+                homeGunText.text = $"{g.displayName}  ·  {f.displayName}  [{g.gunClass}]";
+            }
+        }
+
         private void RunWithSafetyCheck(System.Action action)
         {
             if (GameSettings.Instance != null && GameSettings.Instance.SafetyAcknowledgedThisSession)
@@ -172,6 +209,7 @@ namespace ARShooter.UI
 
         private void StartSquadNow()
         {
+            metaUI?.CloseAll();
             if (panelRoot != null) panelRoot.SetActive(false);
             matchController?.StartSquadMatch(_pendingSquadMode);
         }

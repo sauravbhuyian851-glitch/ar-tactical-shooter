@@ -34,6 +34,7 @@ namespace ARShooter.Core
         public event Action<int> OnWaveChanged;
         public event Action<string> OnFeedBanner;
         public event Action<bool> OnPauseChanged;
+        public event Action OnMatchStarted;
         public event Action OnPlayerDamaged;
         public event Action OnPlayerEliminated;
         public event Action OnMatchEnded;
@@ -98,6 +99,7 @@ namespace ARShooter.Core
             OnEliminationScored?.Invoke(Eliminations);
             OnWaveChanged?.Invoke(CurrentWave);
             OnPauseChanged?.Invoke(false);
+            OnMatchStarted?.Invoke();
         }
 
         public void SetWave(int wave)

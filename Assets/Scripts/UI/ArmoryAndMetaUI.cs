@@ -81,10 +81,22 @@ namespace ARShooter.UI
             safetyRulesText = rulesTxt;
         }
 
+        [Header("Squad Panel")]
+        [SerializeField] private GameObject squadPanel;
+
         public bool IsAnyPanelOpen =>
             (armoryPanel != null && armoryPanel.activeSelf) ||
             (supplyPanel != null && supplyPanel.activeSelf) ||
-            (settingsPanel != null && settingsPanel.activeSelf);
+            (settingsPanel != null && settingsPanel.activeSelf) ||
+            (squadPanel != null && squadPanel.activeSelf);
+
+        public void SetSquadPanel(GameObject squad) => squadPanel = squad;
+
+        public void OpenSquad()
+        {
+            CloseAll();
+            if (squadPanel != null) squadPanel.SetActive(true);
+        }
 
         public void OpenArmory()
         {
@@ -113,6 +125,7 @@ namespace ARShooter.UI
             if (armoryPanel != null) armoryPanel.SetActive(false);
             if (supplyPanel != null) supplyPanel.SetActive(false);
             if (settingsPanel != null) settingsPanel.SetActive(false);
+            if (squadPanel != null) squadPanel.SetActive(false);
         }
 
         public void NextGun()

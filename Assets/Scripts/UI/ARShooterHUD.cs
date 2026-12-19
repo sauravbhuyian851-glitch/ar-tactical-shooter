@@ -61,6 +61,7 @@ namespace ARShooter.UI
         [SerializeField] private EventTrigger fireButtonTrigger;
 
         [Header("Overlays")]
+        [SerializeField] private GameObject combatHudGroup;
         [SerializeField] private GameObject lobbyOverlay;
         [SerializeField] private GameObject safetyConfirmModal;
         [SerializeField] private GameObject pauseOverlay;
@@ -87,6 +88,7 @@ namespace ARShooter.UI
             ApplyTacticalSprites();
             BindEvents();
             HideTransientElements();
+            if (combatHudGroup != null) combatHudGroup.SetActive(false);
             RefreshSettingsVisuals();
             RefreshCurrency();
         }
@@ -165,7 +167,7 @@ namespace ARShooter.UI
             List<Image> hpSegs, List<Image> ammoSegs,
             Button pauseBtn, Button aimBtn, Button reloadBtn, Button throwBtn, Text throwTxt,
             Button calibrateBtn, Image swatch, EventTrigger fireTrigger, Font uiFont,
-            GameObject lobbyObj, GameObject safetyModal, GameObject pauseObj,
+            GameObject combatGroup, GameObject lobbyObj, GameObject safetyModal, GameObject pauseObj,
             Button resumeBtn, Button recenterBtn, Button pauseRestartBtn, Button pauseLobbyBtn,
             GameObject summaryObj, Text summaryTitle, Text summaryStats, Text podiumTxt,
             Button playAgainBtn, Button summaryLobbyBtn)
@@ -203,6 +205,7 @@ namespace ARShooter.UI
             calibrateColorSwatch = swatch;
             fireButtonTrigger = fireTrigger;
             popupFont = uiFont;
+            combatHudGroup = combatGroup;
             lobbyOverlay = lobbyObj;
             safetyConfirmModal = safetyModal;
             pauseOverlay = pauseObj;
@@ -231,7 +234,7 @@ namespace ARShooter.UI
                 if (fireImg != null) fireImg.sprite = circle;
             }
 
-            Sprite rounded = CreateRoundedRectSprite(48, 12);
+            Sprite rounded = CreateRoundedRectSprite(48, 14);
             foreach (Button btn in GetComponentsInChildren<Button>(true))
             {
                 if (btn.image != null && btn.image.sprite == null)
@@ -240,23 +243,14 @@ namespace ARShooter.UI
                     btn.image.type = Image.Type.Sliced;
                 }
             }
-            if (lobbyOverlay != null && lobbyOverlay.GetComponent<Image>() != null)
+            foreach (Image img in GetComponentsInChildren<Image>(true))
             {
-                var img = lobbyOverlay.GetComponent<Image>();
-                img.sprite = rounded;
-                img.type = Image.Type.Sliced;
-            }
-            if (pauseOverlay != null && pauseOverlay.GetComponent<Image>() != null)
-            {
-                var img = pauseOverlay.GetComponent<Image>();
-                img.sprite = rounded;
-                img.type = Image.Type.Sliced;
-            }
-            if (summaryOverlay != null && summaryOverlay.GetComponent<Image>() != null)
-            {
-                var img = summaryOverlay.GetComponent<Image>();
-                img.sprite = rounded;
-                img.type = Image.Type.Sliced;
+                string n = img.gameObject.name;
+                if (img.sprite == null && (n.EndsWith("Panel") || n.EndsWith("Overlay") || n.EndsWith("Modal") || n == "FeedPillBg") && n != "LobbyOverlay")
+                {
+                    img.sprite = rounded;
+                    img.type = Image.Type.Sliced;
+                }
             }
         }
 
@@ -322,6 +316,7 @@ namespace ARShooter.UI
                 GameManager.Instance.OnFeedBanner += SetFeedPill;
                 GameManager.Instance.OnPlayerDamaged += FlashDamageVignette;
                 GameManager.Instance.OnPauseChanged += HandlePauseChanged;
+                GameManager.Instance.OnMatchStarted += () => { if (combatHudGroup != null) combatHudGroup.SetActive(true); };
                 GameManager.Instance.OnPlayerEliminated += () => ShowSummary("ELIMINATED");
                 GameManager.Instance.OnMatchEnded += () => ShowSummary("VICTORY");
             }
@@ -438,6 +433,7 @@ namespace ARShooter.UI
         {
             if (pauseOverlay != null) pauseOverlay.SetActive(false);
             if (summaryOverlay != null) summaryOverlay.SetActive(false);
+            if (combatHudGroup != null) combatHudGroup.SetActive(false);
             if (droneSpawner != null) droneSpawner.gameObject.SetActive(false);
             GameManager.Instance?.StopToLobby();
             if (lobbyOverlay != null) lobbyOverlay.SetActive(true);

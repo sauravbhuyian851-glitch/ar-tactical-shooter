@@ -3,59 +3,88 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-<title>Light Wars Tactical AR — Live Laptop Preview</title>
+<title>Light Wars Tactical AR — Live Preview</title>
 <style>
   * { box-sizing: border-box; user-select: none; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
-  body { overflow: hidden; background: #0a0e16; color: #fff; width: 100vw; height: 100vh; }
+  body { overflow: hidden; background: #090d16; color: #fff; width: 100vw; height: 100vh; }
   #webcam { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; opacity: 0.92; }
   #gl { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; }
-  .hud { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
+
+  /* Combat HUD (hidden when Lobby/Menus are open) */
+  #combat-hud { position: fixed; inset: 0; z-index: 2; pointer-events: none; display: none; }
   .ptr { pointer-events: auto; cursor: pointer; }
   .circle-btn {
-    border-radius: 50%; border: 2px solid rgba(255,255,255,0.65); background: rgba(15,20,30,0.78);
-    color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; text-align: center;
-    box-shadow: 0 4px 16px rgba(0,0,0,0.45); transition: transform 0.08s;
+    border-radius: 50%; border: 2px solid rgba(255,255,255,0.75); background: rgba(12,17,27,0.78);
+    color: #fff; font-weight: 800; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.45); backdrop-filter: blur(6px); transition: transform 0.08s;
   }
-  .circle-btn:active { transform: scale(0.94); }
-  .pill { background: rgba(12,16,24,0.82); border: 1px solid rgba(110,180,255,0.35); border-radius: 12px; padding: 8px 18px; font-weight: 700; }
-  #top-bar { position: absolute; top: 18px; left: 20px; right: 20px; display: flex; justify-content: space-between; align-items: center; }
-  #pause-btn { width: 52px; height: 52px; font-size: 16px; }
-  #wave-pill { font-size: 15px; letter-spacing: 1px; }
-  #bucks-pill { color: #ffcc33; font-size: 15px; }
-  .seg-col { position: absolute; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column-reverse; gap: 3px; }
-  #hp-col { left: 22px; }
-  #ammo-col { right: 22px; }
-  .seg { width: 16px; height: 10px; border-radius: 2px; background: rgba(255,255,255,0.2); }
+  .circle-btn:active { transform: scale(0.93); }
+  .pill {
+    background: rgba(12,16,24,0.84); border: 1px solid rgba(110,180,255,0.35);
+    border-radius: 999px; padding: 8px 18px; font-weight: 700; backdrop-filter: blur(6px);
+  }
+  #top-bar { position: absolute; top: 16px; left: 22px; right: 22px; display: flex; justify-content: space-between; align-items: center; }
+  #pause-btn { width: 48px; height: 48px; font-size: 15px; }
+  #wave-pill { font-size: 14px; letter-spacing: 1px; border-top: 2px solid #38bdf8; }
+  #bucks-pill { color: #ffcc33; font-size: 14px; }
+
+  /* Side Gauges — spaced well clear of bottom circles */
+  .gauge-wrap { position: absolute; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  #hp-wrap { left: 18px; }
+  #ammo-wrap { right: 18px; }
+  .bar-num { font-weight: 800; font-size: 18px; background: rgba(10,14,22,0.78); padding: 2px 8px; border-radius: 6px; }
+  .seg-col { display: flex; flex-direction: column-reverse; gap: 3px; background: rgba(10,14,22,0.5); padding: 4px; border-radius: 6px; }
+  .seg { width: 14px; height: 8px; border-radius: 2px; background: rgba(255,255,255,0.18); }
   .seg.on { background: #eef4ff; }
   .seg.warn { background: #ffbe33; }
   .seg.crit { background: #ff3b3b; }
-  .bar-num { position: absolute; font-weight: 800; font-size: 20px; text-shadow: 0 2px 4px #000; }
-  #hp-num { left: 16px; top: calc(50% - 165px); }
-  #ammo-num { right: 16px; top: calc(50% - 165px); }
-  #aim-btn { position: absolute; left: 48px; bottom: 32px; width: 92px; height: 92px; font-size: 17px; }
-  #throw-btn { position: absolute; left: 60px; bottom: 138px; width: 68px; height: 68px; font-size: 12px; background: rgba(34,72,48,0.85); }
-  #fire-btn { position: absolute; right: 56px; bottom: 32px; width: 102px; height: 102px; font-size: 18px; background: rgba(220,42,42,0.86); border-color: rgba(255,140,140,0.85); }
-  #reload-btn { position: absolute; right: 72px; bottom: 148px; width: 70px; height: 70px; font-size: 12px; }
+  .mags-tag { font-size: 11px; font-weight: 700; color: #93c5fd; background: rgba(10,14,22,0.75); padding: 2px 6px; border-radius: 5px; }
+
+  /* Action Circles — tucked cleanly inside the side gauges */
+  #aim-btn { position: absolute; left: 82px; bottom: 26px; width: 88px; height: 88px; font-size: 16px; }
+  #throw-btn { position: absolute; left: 94px; bottom: 128px; width: 64px; height: 64px; font-size: 11px; background: rgba(28,74,48,0.85); }
+  #fire-btn { position: absolute; right: 82px; bottom: 26px; width: 96px; height: 96px; font-size: 17px; background: rgba(220,38,38,0.88); border-color: rgba(255,160,160,0.9); }
+  #reload-btn { position: absolute; right: 94px; bottom: 136px; width: 66px; height: 66px; font-size: 11px; }
+
   #crosshair { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); font-size: 26px; font-weight: 700; opacity: 0.85; display: none; text-shadow: 0 1px 3px #000; }
   #hit-x { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); font-size: 32px; font-weight: 900; color: #fff; opacity: 0; transition: opacity 0.08s; }
-  #alert-banner { position: absolute; left: 50%; top: 36%; transform: translateX(-50%); color: #ff4a4a; font-weight: 800; font-size: 20px; text-shadow: 0 2px 6px #000; opacity: 0; }
-  .modal {
-    position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); z-index: 5;
-    width: min(92vw, 560px); background: rgba(11,15,24,0.93); border: 1px solid rgba(110,180,255,0.4);
-    border-radius: 18px; padding: 24px; text-align: center; box-shadow: 0 18px 48px rgba(0,0,0,0.65);
+  #alert-banner { position: absolute; left: 50%; top: 34%; transform: translateX(-50%); color: #ff4a4a; font-weight: 800; font-size: 18px; background: rgba(10,14,22,0.75); padding: 6px 14px; border-radius: 8px; opacity: 0; }
+
+  /* Clean Home Screen (no combat HUD behind it) */
+  #home-screen {
+    position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; justify-content: space-between;
+    padding: 18px 24px; background: linear-gradient(180deg, rgba(8,12,20,0.78) 0%, rgba(8,12,20,0.18) 50%, rgba(8,12,20,0.88) 100%);
+    pointer-events: none;
   }
-  .modal h2 { margin-bottom: 14px; font-size: 24px; letter-spacing: 1px; }
-  .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  #home-screen > * { pointer-events: auto; }
+  .home-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .brand { font-size: 22px; font-weight: 900; letter-spacing: 1.5px; color: #f8fafc; }
+  .brand span { color: #38bdf8; }
+  .header-right { display: flex; align-items: center; gap: 10px; }
+  .gun-showcase-tag {
+    align-self: center; margin-top: auto; margin-bottom: 14px; text-align: center;
+    background: rgba(12,16,26,0.72); border: 1px solid rgba(255,255,255,0.16); border-radius: 12px; padding: 8px 20px;
+  }
+  .home-bottom { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; max-width: 960px; margin: 0 auto; width: 100%; }
   .btn {
-    border: 1px solid rgba(255,255,255,0.22); border-radius: 10px; padding: 12px; font-weight: 700;
-    color: #fff; background: #263145; cursor: pointer; font-size: 14px;
+    border: 1px solid rgba(255,255,255,0.22); border-radius: 12px; padding: 12px 18px; font-weight: 800;
+    color: #fff; background: rgba(30,41,59,0.92); cursor: pointer; font-size: 13px; letter-spacing: 0.4px;
   }
-  .btn:hover { filter: brightness(1.12); }
-  .btn.green { background: #1f8a52; }
-  .btn.blue { background: #2563eb; }
-  .btn.amber { background: #b46914; }
-  .btn.red { background: #a8282c; }
-  .hint { margin-top: 12px; font-size: 12px; color: #9fb3d1; }
+  .btn:hover { filter: brightness(1.14); }
+  .btn.green { background: #16a34a; border-color: #4ade80; }
+  .btn.blue { background: #2563eb; border-color: #60a5fa; }
+  .btn.amber { background: #d97706; border-color: #fbbf24; }
+  .btn.purple { background: #6d28d9; border-color: #a78bfa; }
+  .btn.red { background: #b91c1c; border-color: #f87171; }
+
+  .modal {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); z-index: 6;
+    width: min(92vw, 600px); background: rgba(11,15,24,0.96); border: 1px solid rgba(110,180,255,0.4);
+    border-radius: 18px; padding: 22px; text-align: center; box-shadow: 0 20px 56px rgba(0,0,0,0.75);
+  }
+  .modal-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+  .back-btn { background: #334155; border: none; color: #fff; padding: 7px 14px; border-radius: 8px; font-weight: 700; cursor: pointer; }
+  .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
   #dmg-vig { position: fixed; inset: 0; pointer-events: none; z-index: 3; background: radial-gradient(circle, transparent 45%, rgba(220,20,20,0.65) 100%); opacity: 0; transition: opacity 0.2s; }
   .dmg-pop { position: fixed; z-index: 4; font-weight: 900; font-size: 22px; pointer-events: none; text-shadow: 0 2px 4px #000; }
 </style>
@@ -65,18 +94,51 @@
 <canvas id="gl"></canvas>
 <div id="dmg-vig"></div>
 
-<div class="hud">
+<!-- HOME / LOBBY SCREEN -->
+<div id="home-screen">
+  <div class="home-header">
+    <div>
+      <div class="brand">LIGHT WARS <span>TACTICAL AR</span></div>
+      <div style="font-size:12px;color:#94a3b8;">RANK: RECRUIT · LIVE LAPTOP PREVIEW</div>
+    </div>
+    <div class="header-right">
+      <div class="pill" style="color:#ffcc33;">L$ <span id="home-bucks">350</span></div>
+      <button class="btn amber" onclick="openSub('supply')">DROPS (<span id="home-drops">2</span>)</button>
+      <button class="btn" onclick="openSub('settings')">SETTINGS</button>
+    </div>
+  </div>
+
+  <div class="gun-showcase-tag">
+    <div id="home-gun-label" style="font-weight:800;font-size:16px;">VIPER · FACTORY</div>
+    <div style="font-size:12px;color:#94a3b8;">Drag mouse to rotate view · Click PLAY below to start</div>
+  </div>
+
+  <div class="home-bottom">
+    <button class="btn green" style="min-width:170px;" onclick="startMode('solo')">▶ SOLO WAVES</button>
+    <button class="btn blue" style="min-width:150px;" onclick="startMode('practice')">PRACTICE</button>
+    <button class="btn purple" style="min-width:170px;" onclick="openSub('gunsmith')">GUNSMITH (17)</button>
+    <button class="btn" style="min-width:150px;" onclick="openSub('squad')">SQUAD / 3v3</button>
+  </div>
+</div>
+
+<!-- IN-MATCH COMBAT HUD -->
+<div id="combat-hud">
   <div id="top-bar">
     <button id="pause-btn" class="circle-btn ptr">||</button>
-    <div id="wave-pill" class="pill">WAVE 1 · PREVIEW</div>
+    <div id="wave-pill" class="pill">WAVE 1</div>
     <div id="bucks-pill" class="pill">L$ <span id="bucks-val">350</span></div>
   </div>
 
-  <div id="hp-num" class="bar-num">500</div>
-  <div id="hp-col" class="seg-col"></div>
+  <div id="hp-wrap" class="gauge-wrap">
+    <div id="hp-num" class="bar-num">500</div>
+    <div id="hp-col" class="seg-col"></div>
+  </div>
 
-  <div id="ammo-num" class="bar-num">17/17</div>
-  <div id="ammo-col" class="seg-col"></div>
+  <div id="ammo-wrap" class="gauge-wrap">
+    <div id="ammo-num" class="bar-num">17/17</div>
+    <div id="ammo-col" class="seg-col"></div>
+    <div class="mags-tag">MAGS ∞</div>
+  </div>
 
   <div id="crosshair">+</div>
   <div id="hit-x">✕</div>
@@ -88,41 +150,64 @@
   <button id="fire-btn" class="circle-btn ptr">FIRE</button>
 </div>
 
-<div id="lobby-modal" class="modal">
-  <h2>LIGHT WARS TACTICAL AR (LIVE PREVIEW)</h2>
-  <p style="font-size:13px;color:#b8c7e0;">Move mouse (or drag) to aim · Click / FIRE to shoot · Right-Click / AIM for iron sights · ESC for Back/Pause</p>
-  <div class="btn-grid">
-    <button class="btn green" onclick="startMode('solo')">SOLO (WAVES)</button>
-    <button class="btn blue" onclick="startMode('practice')">PRACTICE</button>
-    <button class="btn amber" onclick="openSub('gunsmith')">GUNSMITH (17 GUNS)</button>
-    <button class="btn" onclick="openSub('settings')">SETTINGS</button>
-  </div>
-  <div class="hint" id="lobby-status">Laptop Webcam + 3D Gyro/Mouse Simulator Ready</div>
-</div>
-
+<!-- MODALS -->
 <div id="gunsmith-modal" class="modal" style="display:none;">
-  <h2 id="gs-title">VIPER [Pistol]</h2>
-  <p id="gs-stats" style="font-size:14px;color:#a7c5eb;"></p>
+  <div class="modal-top">
+    <button class="back-btn" onclick="closeSub()">← BACK</button>
+    <div style="font-weight:800;font-size:18px;">ARMORY &amp; GUNSMITH</div>
+    <div style="color:#ffcc33;font-weight:700;">L$ <span id="gs-bucks">350</span></div>
+  </div>
+  <h3 id="gs-title" style="font-size:20px;">VIPER [Pistol]</h3>
+  <p id="gs-stats" style="font-size:13px;color:#93c5fd;margin-top:4px;"></p>
   <div class="btn-grid">
     <button class="btn" onclick="cycleGun(-1)">&lt; PREV GUN</button>
     <button class="btn" onclick="cycleGun(1)">NEXT GUN &gt;</button>
-    <button class="btn amber" onclick="cycleFinish()">CHANGE FINISH</button>
-    <button class="btn blue" onclick="cycleOptic()">CHANGE OPTIC</button>
+    <button class="btn purple" onclick="cycleFinish()">FINISH</button>
+    <button class="btn blue" onclick="cycleOptic()">OPTIC</button>
   </div>
-  <button class="btn red" style="width:100%;margin-top:12px;" onclick="closeSub()">BACK (ESC)</button>
+</div>
+
+<div id="supply-modal" class="modal" style="display:none;">
+  <div class="modal-top">
+    <button class="back-btn" onclick="closeSub()">← BACK</button>
+    <div style="font-weight:800;font-size:18px;">SUPPLY DROPS</div>
+    <div style="color:#ffcc33;font-weight:700;">DROPS: <span id="sp-count">2</span></div>
+  </div>
+  <p id="sp-msg" style="font-size:14px;color:#cbd5e1;">Tap chest 4x to boost rarity odds or claim your Daily Spin!</p>
+  <div class="btn-grid">
+    <button class="btn amber" id="chest-btn" onclick="tapDrop()">TAP CHEST (0/4)</button>
+    <button class="btn blue" onclick="claimSpin()">DAILY SPIN</button>
+  </div>
 </div>
 
 <div id="settings-modal" class="modal" style="display:none;">
-  <h2>SETTINGS &amp; SAFETY</h2>
+  <div class="modal-top">
+    <button class="back-btn" onclick="closeSub()">← BACK</button>
+    <div style="font-weight:800;font-size:18px;">SETTINGS &amp; SAFETY</div>
+    <span></span>
+  </div>
   <div class="btn-grid">
     <button class="btn" id="set-cross" onclick="toggleCrosshair()">CENTER CROSSHAIR: OFF</button>
     <button class="btn" onclick="recenterCamera()">RECENTER VIEW</button>
   </div>
-  <button class="btn red" style="width:100%;margin-top:12px;" onclick="closeSub()">BACK (ESC)</button>
+  <p style="margin-top:14px;font-size:12px;color:#94a3b8;">Safety: Play only indoors or in an enclosed private yard. Turn in place; never run while aiming.</p>
+</div>
+
+<div id="squad-modal" class="modal" style="display:none;">
+  <div class="modal-top">
+    <button class="back-btn" onclick="closeSub()">← BACK</button>
+    <div style="font-weight:800;font-size:18px;">SQUAD ROOM (4-LETTER CODE)</div>
+    <span></span>
+  </div>
+  <p style="font-size:13px;color:#94a3b8;">Create or join a 4-letter squad room on Android/iOS phones over mobile data.</p>
+  <div class="btn-grid">
+    <button class="btn blue" onclick="alert('Use the Android APK to host live 4P FFA rooms!')">HOST FFA (4P)</button>
+    <button class="btn purple" onclick="alert('Use the Android APK to host live 3v3 Team rooms!')">HOST 3v3 TEAMS</button>
+  </div>
 </div>
 
 <div id="pause-modal" class="modal" style="display:none;">
-  <h2>PAUSED</h2>
+  <h2 style="margin-bottom:10px;">PAUSED</h2>
   <div class="btn-grid">
     <button class="btn green" onclick="resumeGame()">RESUME</button>
     <button class="btn blue" onclick="recenterCamera();resumeGame()">RECENTER &amp; RESUME</button>
@@ -148,12 +233,11 @@ const FINISHES = [
   { name: 'PRISM', p: 0x263842, s: 0x40ffbf }
 ];
 const state = {
-  playing: false, paused: false, mode: 'solo', wave: 1, hp: 500, bucks: 350,
+  playing: false, paused: false, mode: 'solo', wave: 1, hp: 500, bucks: 350, drops: 2, dropTaps: 0,
   gunIdx: 0, finishIdx: 0, opticIdx: 0, ammo: 17, ads: false, showCross: false,
   yaw: 0, pitch: 0, recoilZ: 0
 };
 
-// Camera Setup
 navigator.mediaDevices?.getUserMedia({ video: { facingMode: 'environment' } })
   .then(s => { document.getElementById('webcam').srcObject = s; })
   .catch(() => { document.body.style.background = 'radial-gradient(circle at center, #1b2436 0%, #090d14 100%)'; });
@@ -166,7 +250,6 @@ scene.add(camera);
 scene.add(new THREE.DirectionalLight(0xffffff, 1.4));
 scene.add(new THREE.AmbientLight(0x88aacc, 0.6));
 
-// Build 3D Weapon
 const gunRoot = new THREE.Group();
 camera.add(gunRoot);
 function rebuildGun() {
@@ -181,10 +264,10 @@ function rebuildGun() {
   post.position.set(0, 0.055, 0.18);
   gunRoot.add(rec, brl, post);
   state.ammo = g.mag;
+  document.getElementById('home-gun-label').textContent = `${g.name} · ${f.name}`;
   updateHUD();
 }
 
-// Drones
 const drones = [];
 function spawnWave(w) {
   drones.forEach(d => scene.remove(d.mesh));
@@ -218,6 +301,8 @@ function updateHUD() {
   document.getElementById('hp-num').textContent = state.hp;
   document.getElementById('ammo-num').textContent = `${state.ammo}/${g.mag}`;
   document.getElementById('bucks-val').textContent = state.bucks;
+  document.getElementById('home-bucks').textContent = state.bucks;
+  document.getElementById('home-drops').textContent = state.drops;
   const hpSegs = document.getElementById('hp-col').children;
   const hpCount = Math.ceil((state.hp / 500) * 20);
   for (let i = 0; i < 20; i++) hpSegs[i].className = 'seg' + (i < hpCount ? (state.hp <= 100 ? ' crit' : ' on') : '');
@@ -262,38 +347,54 @@ function popDamage(dmg, crit) {
   setTimeout(() => d.remove(), 550);
 }
 
-// Controls & Navigation
 window.startMode = (m) => {
   state.mode = m; state.playing = true; state.paused = false; state.hp = 500;
-  document.getElementById('lobby-modal').style.display = 'none';
+  document.getElementById('home-screen').style.display = 'none';
   document.getElementById('pause-modal').style.display = 'none';
+  document.getElementById('combat-hud').style.display = 'block';
   rebuildGun(); spawnWave(1); updateHUD();
 };
 window.openSub = (id) => {
-  document.getElementById('lobby-modal').style.display = 'none';
+  document.getElementById('home-screen').style.display = 'none';
   document.getElementById(`${id}-modal`).style.display = 'block';
   refreshGunsmith();
 };
 window.closeSub = () => {
-  document.getElementById('gunsmith-modal').style.display = 'none';
-  document.getElementById('settings-modal').style.display = 'none';
-  document.getElementById('lobby-modal').style.display = 'block';
+  ['gunsmith-modal', 'supply-modal', 'settings-modal', 'squad-modal'].forEach(x => document.getElementById(x).style.display = 'none');
+  document.getElementById('home-screen').style.display = 'flex';
+  updateHUD();
 };
 window.resumeGame = () => { state.paused = false; document.getElementById('pause-modal').style.display = 'none'; };
 window.exitToLobby = () => {
   state.playing = false; state.paused = false;
+  drones.forEach(d => scene.remove(d.mesh));
+  drones.length = 0;
   document.getElementById('pause-modal').style.display = 'none';
-  document.getElementById('lobby-modal').style.display = 'block';
+  document.getElementById('combat-hud').style.display = 'none';
+  document.getElementById('home-screen').style.display = 'flex';
 };
 window.cycleGun = (d) => { state.gunIdx = (state.gunIdx + d + GUNS.length) % GUNS.length; rebuildGun(); refreshGunsmith(); };
 window.cycleFinish = () => { state.finishIdx = (state.finishIdx + 1) % FINISHES.length; rebuildGun(); refreshGunsmith(); };
 window.cycleOptic = () => { state.opticIdx = (state.opticIdx + 1) % 3; refreshGunsmith(); };
 window.toggleCrosshair = () => { state.showCross = !state.showCross; document.getElementById('set-cross').textContent = `CENTER CROSSHAIR: ${state.showCross ? 'ON' : 'OFF'}`; updateHUD(); };
 window.recenterCamera = () => { state.yaw = 0; state.pitch = 0; };
+window.tapDrop = () => {
+  if (state.drops <= 0) return;
+  state.dropTaps++;
+  if (state.dropTaps < 4) { document.getElementById('chest-btn').textContent = `TAP CHEST (${state.dropTaps}/4)`; return; }
+  state.dropTaps = 0; state.drops--; state.bucks += 60;
+  document.getElementById('chest-btn').textContent = 'TAP CHEST (0/4)';
+  document.getElementById('sp-count').textContent = state.drops;
+  document.getElementById('sp-msg').textContent = '[EPIC] +60 L-BUCKS UNLOCKED!';
+  updateHUD();
+};
+window.claimSpin = () => { state.bucks += 50; document.getElementById('sp-msg').textContent = 'DAILY SPIN: +50 L-BUCKS!'; updateHUD(); };
 function refreshGunsmith() {
   const g = GUNS[state.gunIdx], f = FINISHES[state.finishIdx];
   document.getElementById('gs-title').textContent = `${g.name} [${g.cls}] · ${f.name}`;
   document.getElementById('gs-stats').textContent = `DMG: ${g.dmg} · RPM: ${g.rpm} · MAG: ${g.mag}`;
+  document.getElementById('gs-bucks').textContent = state.bucks;
+  document.getElementById('sp-count').textContent = state.drops;
 }
 
 document.getElementById('fire-btn').onclick = shoot;
@@ -314,7 +415,7 @@ window.addEventListener('mousemove', e => {
 gl.addEventListener('contextmenu', e => e.preventDefault());
 window.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
-    if (document.getElementById('gunsmith-modal').style.display === 'block' || document.getElementById('settings-modal').style.display === 'block') return closeSub();
+    if (['gunsmith-modal','supply-modal','settings-modal','squad-modal'].some(id => document.getElementById(id).style.display === 'block')) return closeSub();
     if (state.paused) return exitToLobby();
     if (state.playing) { state.paused = true; document.getElementById('pause-modal').style.display = 'block'; }
   }
@@ -328,9 +429,12 @@ function animate() {
   camera.rotation.y = state.yaw;
   camera.rotation.x = state.pitch;
   state.recoilZ *= 0.82;
-  const targetPos = state.ads ? new THREE.Vector3(0, -0.06, -0.28) : new THREE.Vector3(0.16, -0.17, -0.40);
+  const targetPos = state.playing
+    ? (state.ads ? new THREE.Vector3(0, -0.06, -0.28) : new THREE.Vector3(0.16, -0.17, -0.40))
+    : new THREE.Vector3(0, -0.02, -0.44);
   targetPos.z += state.recoilZ;
   gunRoot.position.lerp(targetPos, 0.22);
+  gunRoot.rotation.y = state.playing ? 0 : Math.sin(performance.now() * 0.0008) * 0.45;
   const t = performance.now() * 0.001;
   drones.forEach(d => {
     d.mesh.position.x = d.base.x + Math.sin(t + d.ph) * 0.5;

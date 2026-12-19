@@ -32,6 +32,17 @@ namespace ARShooter.Targets
             StartWave(1);
         }
 
+        private void OnDisable()
+        {
+            for (int i = _activeDrones.Count - 1; i >= 0; i--)
+            {
+                if (_activeDrones[i] != null) Destroy(_activeDrones[i].gameObject);
+            }
+            _activeDrones.Clear();
+            if (_helperDroneObj != null) Destroy(_helperDroneObj);
+            _helperDroneActive = false;
+        }
+
         private void Update()
         {
             if (!_helperDroneActive || _activeDrones.Count == 0) return;

@@ -323,7 +323,7 @@ namespace ARShooter.Editor
             CanvasScaler scaler = canvasGo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920f, 1080f);
-            scaler.matchWidthOrHeight = 0.5f;
+            scaler.matchWidthOrHeight = 1.0f; // Consistent vertical layout across 16:9 to 21:9 phones
             canvasGo.AddComponent<GraphicRaycaster>();
 
             ARShooterHUD hud = canvasGo.AddComponent<ARShooterHUD>();
@@ -335,54 +335,63 @@ namespace ARShooter.Editor
             Image flashOverlay = CreatePanel("FlashOverlay", canvasGo.transform, Vector2.zero, Vector2.one, new Color(1f, 1f, 1f, 0f));
             flashOverlay.raycastTarget = false;
 
+            // Combat HUD Group (hidden on Home screen, visible during matches)
+            GameObject combatGroup = new GameObject("CombatHudGroup");
+            combatGroup.transform.SetParent(canvasGo.transform, false);
+            RectTransform cgRt = combatGroup.AddComponent<RectTransform>();
+            cgRt.anchorMin = Vector2.zero;
+            cgRt.anchorMax = Vector2.one;
+            cgRt.offsetMin = Vector2.zero;
+            cgRt.offsetMax = Vector2.zero;
+
             // Top-Left Pause & Timer
-            Button pauseBtn = CreateRoundButton("PauseButton", canvasGo.transform, new Vector2(0f, 1f), new Vector2(70f, -70f), new Vector2(84f, 84f), "||", new Color(0.1f, 0.12f, 0.16f, 0.78f), uiFont);
-            Text timerText = CreateUIText("TimerText", canvasGo.transform, new Vector2(0f, 1f), new Vector2(215f, -70f), new Vector2(180f, 60f), "03:00", 38, Color.white, uiFont);
+            Button pauseBtn = CreateRoundButton("PauseButton", combatGroup.transform, new Vector2(0f, 1f), new Vector2(82f, -68f), new Vector2(84f, 84f), "||", new Color(0.08f, 0.11f, 0.16f, 0.82f), uiFont);
+            Text timerText = CreateUIText("TimerText", combatGroup.transform, new Vector2(0f, 1f), new Vector2(215f, -68f), new Vector2(160f, 54f), "03:00", 36, Color.white, uiFont);
 
             // Top-Center Feed / Wave Pill
-            Image feedBg = CreatePanel("FeedPillBg", canvasGo.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Color(0.08f, 0.10f, 0.14f, 0.75f));
+            Image feedBg = CreatePanel("FeedPillBg", combatGroup.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Color(0.07f, 0.09f, 0.14f, 0.84f));
             feedBg.rectTransform.anchoredPosition = new Vector2(0f, -58f);
-            feedBg.rectTransform.sizeDelta = new Vector2(420f, 48f);
+            feedBg.rectTransform.sizeDelta = new Vector2(440f, 50f);
             feedBg.raycastTarget = false;
-            Text feedPillText = CreateUIText("FeedPillText", feedBg.transform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(400f, 44f), "WAVE 1", 24, new Color(0.9f, 0.96f, 1f), uiFont);
+            Text feedPillText = CreateUIText("FeedPillText", feedBg.transform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(420f, 44f), "WAVE 1", 24, new Color(0.9f, 0.96f, 1f), uiFont);
 
             // Top-Right L-Bucks & Shirt Calibration
-            Text bucksHudText = CreateUIText("LBucksHudText", canvasGo.transform, new Vector2(1f, 1f), new Vector2(-340f, -70f), new Vector2(180f, 50f), "L$ 350", 28, new Color(1f, 0.85f, 0.22f), uiFont);
-            Button calibrateBtn = CreateRoundButton("CalibrateButton", canvasGo.transform, new Vector2(1f, 1f), new Vector2(-135f, -70f), new Vector2(210f, 64f), "LOCK SHIRT", new Color(0.15f, 0.18f, 0.24f, 0.82f), uiFont);
+            Text bucksHudText = CreateUIText("LBucksHudText", combatGroup.transform, new Vector2(1f, 1f), new Vector2(-345f, -68f), new Vector2(170f, 50f), "L$ 350", 28, new Color(1f, 0.85f, 0.22f), uiFont);
+            Button calibrateBtn = CreateRoundButton("CalibrateButton", combatGroup.transform, new Vector2(1f, 1f), new Vector2(-145f, -68f), new Vector2(205f, 58f), "LOCK SHIRT", new Color(0.12f, 0.16f, 0.22f, 0.86f), uiFont);
             Image swatch = CreatePanel("ShirtSwatch", calibrateBtn.transform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), Color.red);
             swatch.rectTransform.anchoredPosition = new Vector2(22f, 0f);
-            swatch.rectTransform.sizeDelta = new Vector2(22f, 22f);
+            swatch.rectTransform.sizeDelta = new Vector2(20f, 20f);
             swatch.raycastTarget = false;
 
-            // Left 500 HP Bar
-            Text healthText = CreateUIText("HealthText", canvasGo.transform, new Vector2(0f, 0.5f), new Vector2(56f, 245f), new Vector2(120f, 50f), "500", 34, Color.white, uiFont);
-            List<Image> hpSegs = CreateSegmentedColumn("HealthSegments", canvasGo.transform, new Vector2(0f, 0.5f), new Vector2(46f, 0f), 20);
+            // Left 500 HP Gauge (compact 300px height, clear of corners & bottom circles)
+            Text healthText = CreateUIText("HealthText", combatGroup.transform, new Vector2(0f, 0.5f), new Vector2(62f, 195f), new Vector2(110f, 44f), "500", 32, Color.white, uiFont);
+            List<Image> hpSegs = CreateSegmentedColumn("HealthSegments", combatGroup.transform, new Vector2(0f, 0.5f), new Vector2(62f, 15f), 20, 300f);
 
-            // Right Ammo Gauge & Spare Mags (spaced cleanly away from RELOAD/FIRE circles)
-            Text ammoText = CreateUIText("AmmoText", canvasGo.transform, new Vector2(1f, 0.5f), new Vector2(-56f, 245f), new Vector2(150f, 50f), "17/17", 30, Color.white, uiFont);
-            List<Image> ammoSegs = CreateSegmentedColumn("AmmoSegments", canvasGo.transform, new Vector2(1f, 0.5f), new Vector2(-42f, 0f), 20);
-            Text spareMagsText = CreateUIText("SpareMagsText", canvasGo.transform, new Vector2(1f, 0.5f), new Vector2(-56f, -230f), new Vector2(150f, 40f), "MAGS ∞", 22, new Color(0.8f, 0.88f, 1f), uiFont);
+            // Right Ammo Gauge & Spare Mags
+            Text ammoText = CreateUIText("AmmoText", combatGroup.transform, new Vector2(1f, 0.5f), new Vector2(-62f, 195f), new Vector2(140f, 44f), "17/17", 28, Color.white, uiFont);
+            List<Image> ammoSegs = CreateSegmentedColumn("AmmoSegments", combatGroup.transform, new Vector2(1f, 0.5f), new Vector2(-62f, 15f), 20, 300f);
+            Text spareMagsText = CreateUIText("SpareMagsText", combatGroup.transform, new Vector2(1f, 0.5f), new Vector2(-62f, -165f), new Vector2(140f, 36f), "MAGS ∞", 20, new Color(0.75f, 0.88f, 1f), uiFont);
 
             // Center Crosshair, Datascope, X HitMarker, Safety & Reload Prompts
-            Text crosshairText = CreateUIText("CrosshairDot", canvasGo.transform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(40f, 40f), "+", 38, new Color(1f, 1f, 1f, 0.85f), uiFont);
-            Text datascopeText = CreateUIText("DatascopeText", canvasGo.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -155f), new Vector2(360f, 44f), "HP 500 | AMMO 17/17", 24, new Color(0.25f, 1f, 0.55f), uiFont);
-            Image hitMarker = CreateXHitMarker("HitMarker", canvasGo.transform);
+            Text crosshairText = CreateUIText("CrosshairDot", combatGroup.transform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(40f, 40f), "+", 38, new Color(1f, 1f, 1f, 0.85f), uiFont);
+            Text datascopeText = CreateUIText("DatascopeText", combatGroup.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -155f), new Vector2(360f, 44f), "HP 500 | AMMO 17/17", 24, new Color(0.25f, 1f, 0.55f), uiFont);
+            Image hitMarker = CreateXHitMarker("HitMarker", combatGroup.transform);
 
-            Text reloadPrompt = CreateUIText("ReloadPrompt", canvasGo.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -95f), new Vector2(320f, 55f), "RELOAD", 34, new Color(1f, 0.25f, 0.25f), uiFont);
-            Text safetyAlert = CreateUIText("SafetyAlertPrompt", canvasGo.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 115f), new Vector2(920f, 65f), "TARGET IDENTITY UNCLEAR — CHANGE ANGLE", 30, new Color(1f, 0.22f, 0.22f), uiFont);
+            Text reloadPrompt = CreateUIText("ReloadPrompt", combatGroup.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -95f), new Vector2(320f, 55f), "RELOAD", 34, new Color(1f, 0.25f, 0.25f), uiFont);
+            Text safetyAlert = CreateUIText("SafetyAlertPrompt", combatGroup.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 115f), new Vector2(920f, 65f), "TARGET IDENTITY UNCLEAR — CHANGE ANGLE", 30, new Color(1f, 0.22f, 0.22f), uiFont);
 
-            // Bottom-Left: Throwable stacked above AIM (Light Wars layout)
-            Button aimBtn = CreateRoundButton("AIMButton", canvasGo.transform, new Vector2(0f, 0f), new Vector2(165f, 140f), new Vector2(160f, 160f), "AIM", new Color(0.15f, 0.18f, 0.24f, 0.85f), uiFont);
-            Button throwBtn = CreateRoundButton("ThrowableButton", canvasGo.transform, new Vector2(0f, 0f), new Vector2(165f, 315f), new Vector2(115f, 115f), "FRAG\nx2", new Color(0.20f, 0.35f, 0.24f, 0.85f), uiFont);
+            // Bottom-Left: Throwable stacked above AIM (well clear of left HP bar)
+            Button aimBtn = CreateRoundButton("AIMButton", combatGroup.transform, new Vector2(0f, 0f), new Vector2(215f, 130f), new Vector2(150f, 150f), "AIM", new Color(0.12f, 0.16f, 0.22f, 0.86f), uiFont);
+            Button throwBtn = CreateRoundButton("ThrowableButton", combatGroup.transform, new Vector2(0f, 0f), new Vector2(215f, 295f), new Vector2(108f, 108f), "FRAG\nx2", new Color(0.18f, 0.36f, 0.24f, 0.88f), uiFont);
             Text throwTxt = throwBtn.GetComponentInChildren<Text>();
 
-            // Bottom-Right: Reload stacked above FIRE (shifted left of ammo bar)
-            Button fireBtn = CreateRoundButton("FireButton", canvasGo.transform, new Vector2(1f, 0f), new Vector2(-180f, 145f), new Vector2(175f, 175f), "FIRE", new Color(0.88f, 0.22f, 0.22f, 0.86f), uiFont);
+            // Bottom-Right: Reload stacked above FIRE (well clear of right Ammo bar)
+            Button fireBtn = CreateRoundButton("FireButton", combatGroup.transform, new Vector2(1f, 0f), new Vector2(-215f, 130f), new Vector2(165f, 165f), "FIRE", new Color(0.88f, 0.20f, 0.22f, 0.88f), uiFont);
             EventTrigger fireTrigger = fireBtn.gameObject.AddComponent<EventTrigger>();
-            Button reloadBtn = CreateRoundButton("ReloadButton", canvasGo.transform, new Vector2(1f, 0f), new Vector2(-180f, 325f), new Vector2(115f, 115f), "RELOAD", new Color(0.15f, 0.18f, 0.24f, 0.85f), uiFont);
+            Button reloadBtn = CreateRoundButton("ReloadButton", combatGroup.transform, new Vector2(1f, 0f), new Vector2(-215f, 300f), new Vector2(108f, 108f), "RELOAD", new Color(0.12f, 0.16f, 0.22f, 0.86f), uiFont);
 
             GameObject popupContainer = new GameObject("DamagePopups");
-            popupContainer.transform.SetParent(canvasGo.transform, false);
+            popupContainer.transform.SetParent(combatGroup.transform, false);
             RectTransform popupRt = popupContainer.AddComponent<RectTransform>();
             popupRt.anchorMin = Vector2.zero;
             popupRt.anchorMax = Vector2.one;
@@ -401,67 +410,78 @@ namespace ARShooter.Editor
                 hitMarker, vignette, flashOverlay, popupContainer.transform,
                 hpSegs, ammoSegs, pauseBtn, aimBtn, reloadBtn, throwBtn, throwTxt,
                 calibrateBtn, swatch, fireTrigger, uiFont,
-                lobbyObj, safetyModalObj, pauseObj, resumeBtn, recenterBtn, pauseRestartBtn, pauseLobbyBtn,
+                combatGroup, lobbyObj, safetyModalObj, pauseObj, resumeBtn, recenterBtn, pauseRestartBtn, pauseLobbyBtn,
                 summaryObj, summaryTitle, summaryStats, podiumTxt, playAgainBtn, summaryLobbyBtn
             );
         }
 
         private static (GameObject lobbyObj, GameObject safeModalObj) BuildLobbyOverlay(Transform canvasRoot, PvPRelayClient relayClient, PvPMatchController matchCtrl, ArmoryAndMetaUI metaUI, Font uiFont)
         {
-            GameObject cardGo = new GameObject("LobbyOverlay");
-            cardGo.transform.SetParent(canvasRoot, false);
-            Image overlay = cardGo.AddComponent<Image>();
-            overlay.color = new Color(0.06f, 0.08f, 0.12f, 0.90f);
-            RectTransform rt = overlay.rectTransform;
-            rt.anchorMin = new Vector2(0.5f, 0.5f);
-            rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.anchoredPosition = Vector2.zero;
-            rt.sizeDelta = new Vector2(900f, 670f);
+            // Full-screen clean Light Wars Home screen (shows live camera/3D weapon behind it)
+            GameObject homeGo = new GameObject("LobbyOverlay");
+            homeGo.transform.SetParent(canvasRoot, false);
+            Image bg = homeGo.AddComponent<Image>();
+            bg.color = new Color(0.03f, 0.05f, 0.09f, 0.35f);
+            RectTransform rt = bg.rectTransform;
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
 
-            LobbyMenuUI lobby = cardGo.AddComponent<LobbyMenuUI>();
+            LobbyMenuUI lobby = homeGo.AddComponent<LobbyMenuUI>();
 
-            CreateUIText("Title", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 280f), new Vector2(820f, 60f), "LIGHT WARS TACTICAL AR", 40, Color.white, uiFont);
+            // Top Header Strip
+            CreateUIText("BrandTitle", homeGo.transform, new Vector2(0f, 1f), new Vector2(240f, -55f), new Vector2(400f, 52f), "LIGHT WARS AR", 38, Color.white, uiFont);
+            Text rankTxt = CreateUIText("HomeRank", homeGo.transform, new Vector2(0f, 1f), new Vector2(240f, -100f), new Vector2(400f, 34f), "RANK: RECRUIT", 20, new Color(0.55f, 0.80f, 1f), uiFont);
 
-            // Row 1: Solo & Practice
-            Button soloBtn = CreateRoundButton("SoloBtn", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(-150f, 195f), new Vector2(280f, 68f), "SOLO (WAVES)", new Color(0.18f, 0.58f, 0.36f), uiFont);
-            Button practiceBtn = CreateRoundButton("PracticeBtn", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(150f, 195f), new Vector2(280f, 68f), "PRACTICE", new Color(0.22f, 0.48f, 0.42f), uiFont);
+            Text bucksTxt = CreateUIText("HomeBucks", homeGo.transform, new Vector2(1f, 1f), new Vector2(-560f, -68f), new Vector2(180f, 48f), "L$ 350", 28, new Color(1f, 0.84f, 0.22f), uiFont);
+            Button supplyBtn = CreateRoundButton("SupplyBtn", homeGo.transform, new Vector2(1f, 1f), new Vector2(-345f, -68f), new Vector2(215f, 60f), "DROPS (2)", new Color(0.75f, 0.45f, 0.12f), uiFont);
+            Button settingsBtn = CreateRoundButton("SettingsBtn", homeGo.transform, new Vector2(1f, 1f), new Vector2(-130f, -68f), new Vector2(185f, 60f), "SETTINGS", new Color(0.20f, 0.25f, 0.34f), uiFont);
 
-            // Row 2: Armory / Gunsmith, Supply Drops, Settings
-            Button armoryBtn = CreateRoundButton("ArmoryBtn", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(-215f, 110f), new Vector2(200f, 56f), "GUNSMITH", new Color(0.32f, 0.28f, 0.52f), uiFont);
-            Button supplyBtn = CreateRoundButton("SupplyBtn", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 110f), new Vector2(200f, 56f), "SUPPLY DROPS", new Color(0.68f, 0.46f, 0.14f), uiFont);
-            Button settingsBtn = CreateRoundButton("SettingsBtn", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(215f, 110f), new Vector2(200f, 56f), "SETTINGS", new Color(0.24f, 0.28f, 0.35f), uiFont);
+            // Center Gun Showcase Tag
+            Text gunTxt = CreateUIText("HomeGunTag", homeGo.transform, new Vector2(0.5f, 0f), new Vector2(0f, 190f), new Vector2(760f, 48f), "VIPER · FACTORY [Pistol]", 28, new Color(0.92f, 0.96f, 1f), uiFont);
 
-            // Row 3: Rules & Team
-            Button rulesBtn = CreateRoundButton("RulesToggleBtn", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(-150f, 35f), new Vector2(280f, 52f), "RULES: GUNSMITH ON", new Color(0.22f, 0.26f, 0.34f), uiFont);
-            Button teamBtn = CreateRoundButton("TeamToggleBtn", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(150f, 35f), new Vector2(280f, 52f), "TEAM: RED", new Color(0.75f, 0.22f, 0.22f), uiFont);
+            // Bottom Action Bar
+            Button soloBtn = CreateRoundButton("SoloBtn", homeGo.transform, new Vector2(0.5f, 0f), new Vector2(-435f, 95f), new Vector2(270f, 82f), "SOLO WAVES", new Color(0.14f, 0.62f, 0.34f), uiFont);
+            Button practiceBtn = CreateRoundButton("PracticeBtn", homeGo.transform, new Vector2(0.5f, 0f), new Vector2(-145f, 95f), new Vector2(260f, 82f), "PRACTICE", new Color(0.16f, 0.46f, 0.85f), uiFont);
+            Button armoryBtn = CreateRoundButton("ArmoryBtn", homeGo.transform, new Vector2(0.5f, 0f), new Vector2(145f, 95f), new Vector2(270f, 82f), "GUNSMITH (17)", new Color(0.42f, 0.24f, 0.72f), uiFont);
+            Button squadBtn = CreateRoundButton("SquadBtn", homeGo.transform, new Vector2(0.5f, 0f), new Vector2(435f, 95f), new Vector2(260f, 82f), "SQUAD / 3v3", new Color(0.22f, 0.28f, 0.38f), uiFont);
 
-            // Row 4: Relay & Squad Room
-            InputField urlInput = CreateInputField("RelayUrlInput", overlay.transform, new Vector2(0f, -35f), new Vector2(580f, 50f), "wss://ar-shooter-relay.onrender.com", uiFont);
-            InputField codeInput = CreateInputField("RoomCodeInput", overlay.transform, new Vector2(-180f, -105f), new Vector2(220f, 58f), "K7QX", uiFont);
-            Button ffaBtn = CreateRoundButton("CreateFFABtn", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(45f, -105f), new Vector2(190f, 58f), "FFA (4P)", new Color(0.2f, 0.44f, 0.85f), uiFont);
-            Button teamsBtn = CreateRoundButton("CreateTeamsBtn", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(250f, -105f), new Vector2(190f, 58f), "3v3 TEAMS", new Color(0.28f, 0.36f, 0.78f), uiFont);
-            Button joinBtn = CreateRoundButton("JoinRoomBtn", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -180f), new Vector2(560f, 60f), "JOIN SQUAD BY CODE", new Color(0.26f, 0.32f, 0.44f), uiFont);
-            Text statusText = CreateUIText("LobbyStatus", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -255f), new Vector2(820f, 50f), "500 HP · 17 Guns · Gunsmith · Solo Waves & Squad PvP", 22, new Color(0.85f, 0.9f, 1f), uiFont);
+            // Squad Room Modal (opened by SQUAD / 3v3)
+            GameObject squadPanel = CreateModalCard("SquadPanel", canvasRoot, new Vector2(840f, 540f));
+            Button backSquad = CreateRoundButton("BackSquad", squadPanel.transform, new Vector2(0f, 1f), new Vector2(110f, -45f), new Vector2(150f, 48f), "← BACK", new Color(0.26f, 0.32f, 0.42f), uiFont);
+            backSquad.onClick.AddListener(metaUI.CloseAll);
+            CreateUIText("SquadTitle", squadPanel.transform, new Vector2(0.5f, 1f), new Vector2(0f, -45f), new Vector2(520f, 50f), "SQUAD ROOM (4-LETTER CODE)", 30, Color.white, uiFont);
+
+            Button rulesBtn = CreateRoundButton("RulesToggleBtn", squadPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(-165f, 130f), new Vector2(300f, 56f), "RULES: GUNSMITH ON", new Color(0.22f, 0.26f, 0.34f), uiFont);
+            Button teamBtn = CreateRoundButton("TeamToggleBtn", squadPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(165f, 130f), new Vector2(300f, 56f), "TEAM: RED", new Color(0.75f, 0.22f, 0.22f), uiFont);
+            InputField urlInput = CreateInputField("RelayUrlInput", squadPanel.transform, new Vector2(0f, 50f), new Vector2(620f, 52f), "wss://ar-shooter-relay.onrender.com", uiFont);
+            InputField codeInput = CreateInputField("RoomCodeInput", squadPanel.transform, new Vector2(-195f, -30f), new Vector2(230f, 60f), "K7QX", uiFont);
+            Button ffaBtn = CreateRoundButton("CreateFFABtn", squadPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(45f, -30f), new Vector2(200f, 60f), "FFA (4P)", new Color(0.2f, 0.44f, 0.85f), uiFont);
+            Button teamsBtn = CreateRoundButton("CreateTeamsBtn", squadPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(265f, -30f), new Vector2(200f, 60f), "3v3 TEAMS", new Color(0.28f, 0.36f, 0.78f), uiFont);
+            Button joinBtn = CreateRoundButton("JoinRoomBtn", squadPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -115f), new Vector2(620f, 62f), "JOIN SQUAD BY CODE", new Color(0.18f, 0.58f, 0.36f), uiFont);
+            Text statusText = CreateUIText("LobbyStatus", squadPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -195f), new Vector2(780f, 48f), "Enter a 4-letter code or host a Squad room", 22, new Color(0.85f, 0.9f, 1f), uiFont);
+            squadPanel.SetActive(false);
+            metaUI.SetSquadPanel(squadPanel);
 
             // Check Your Surroundings Safety Modal
-            GameObject safeModal = new GameObject("SafetyConfirmModal");
-            safeModal.transform.SetParent(canvasRoot, false);
-            Image safeBg = safeModal.AddComponent<Image>();
-            safeBg.color = new Color(0.05f, 0.06f, 0.09f, 0.96f);
-            safeBg.rectTransform.sizeDelta = new Vector2(760f, 400f);
-            CreateUIText("SafeTitle", safeModal.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 120f), new Vector2(680f, 60f), "CHECK YOUR SURROUNDINGS", 36, new Color(1f, 0.82f, 0.25f), uiFont);
-            CreateUIText("SafeBody", safeModal.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 15f), new Vector2(680f, 110f), "Play only indoors or in an enclosed private yard.\nTurn in place — do NOT walk, run, or climb while aiming.", 24, Color.white, uiFont);
-            Button confirmSafeBtn = CreateRoundButton("ConfirmSafeBtn", safeModal.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -110f), new Vector2(460f, 70f), "MY SPACE IS CLEAR — PLAY", new Color(0.18f, 0.58f, 0.36f), uiFont);
+            GameObject safeModal = CreateModalCard("SafetyConfirmModal", canvasRoot, new Vector2(780f, 420f));
+            Button backSafe = CreateRoundButton("BackSafe", safeModal.transform, new Vector2(0f, 1f), new Vector2(100f, -42f), new Vector2(130f, 44f), "← BACK", new Color(0.26f, 0.32f, 0.42f), uiFont);
+            backSafe.onClick.AddListener(() => safeModal.SetActive(false));
+            CreateUIText("SafeTitle", safeModal.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 110f), new Vector2(680f, 60f), "CHECK YOUR SURROUNDINGS", 34, new Color(1f, 0.82f, 0.25f), uiFont);
+            CreateUIText("SafeBody", safeModal.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 10f), new Vector2(680f, 110f), "Play only indoors or in an enclosed private yard.\nTurn in place — do NOT walk, run, or climb while aiming.", 24, Color.white, uiFont);
+            Button confirmSafeBtn = CreateRoundButton("ConfirmSafeBtn", safeModal.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -115f), new Vector2(460f, 70f), "MY SPACE IS CLEAR — PLAY", new Color(0.18f, 0.58f, 0.36f), uiFont);
 
             lobby.ConfigureReferences(
-                cardGo, safeModal, relayClient, matchCtrl, metaUI,
-                soloBtn, practiceBtn, ffaBtn, teamsBtn, joinBtn,
+                homeGo, safeModal, relayClient, matchCtrl, metaUI,
+                bucksTxt, supplyBtn.GetComponentInChildren<Text>(), gunTxt, rankTxt,
+                soloBtn, practiceBtn, squadBtn, ffaBtn, teamsBtn, joinBtn,
                 rulesBtn, rulesBtn.GetComponentInChildren<Text>(),
                 teamBtn, teamBtn.GetComponentInChildren<Text>(),
                 armoryBtn, supplyBtn, settingsBtn, confirmSafeBtn,
                 codeInput, urlInput, statusText
             );
-            return (cardGo, safeModal);
+            return (homeGo, safeModal);
         }
 
         private static void BuildMetaPanels(Transform canvasRoot, ArmoryAndMetaUI metaUI, WeaponController weaponCtrl, ThrowableSystem throwSys, Font uiFont)
@@ -680,7 +700,7 @@ namespace ARShooter.Editor
             return btn;
         }
 
-        private static List<Image> CreateSegmentedColumn(string name, Transform parent, Vector2 anchor, Vector2 pos, int count)
+        private static List<Image> CreateSegmentedColumn(string name, Transform parent, Vector2 anchor, Vector2 pos, int count, float totalHeight = 300f)
         {
             GameObject container = new GameObject(name);
             container.transform.SetParent(parent, false);
@@ -688,10 +708,10 @@ namespace ARShooter.Editor
             rt.anchorMin = anchor;
             rt.anchorMax = anchor;
             rt.anchoredPosition = pos;
-            rt.sizeDelta = new Vector2(28f, 400f);
+            rt.sizeDelta = new Vector2(28f, totalHeight);
 
             List<Image> list = new List<Image>();
-            float step = 400f / count;
+            float step = totalHeight / count;
             for (int i = 0; i < count; i++)
             {
                 GameObject segGo = new GameObject($"Seg_{i}");
@@ -704,7 +724,7 @@ namespace ARShooter.Editor
                 segRt.anchorMin = new Vector2(0.5f, 0f);
                 segRt.anchorMax = new Vector2(0.5f, 0f);
                 segRt.anchoredPosition = new Vector2(0f, i * step + step * 0.5f);
-                segRt.sizeDelta = new Vector2(24f, step - 4f);
+                segRt.sizeDelta = new Vector2(22f, step - 3f);
                 list.Add(img);
             }
 
