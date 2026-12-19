@@ -5,6 +5,7 @@ using UnityEngine.UI;
 using UnityEngine.EventSystems;
 using TMPro;
 using ARShooter.Core;
+using ARShooter.Vision;
 using ARShooter.Weapon;
 
 namespace ARShooter.UI
@@ -35,6 +36,9 @@ namespace ARShooter.UI
         [SerializeField] private Button pauseButton;
         [SerializeField] private Button adsButton;
         [SerializeField] private Button reloadButton;
+        [SerializeField] private Button calibrateButton;
+        [SerializeField] private Image calibrateColorSwatch;
+        [SerializeField] private OpponentVisionDetector visionDetector;
         [SerializeField] private EventTrigger fireButtonTrigger;
 
         private Coroutine _hitMarkerRoutine;
@@ -63,7 +67,10 @@ namespace ARShooter.UI
             Button pauseBtn,
             Button adsBtn,
             Button reloadBtn,
-            EventTrigger fireTrigger)
+            EventTrigger fireTrigger,
+            Button calibrateBtn = null,
+            Image swatch = null,
+            OpponentVisionDetector vision = null)
         {
             weapon = weaponCtrl;
             timerText = timer;
@@ -81,6 +88,9 @@ namespace ARShooter.UI
             adsButton = adsBtn;
             reloadButton = reloadBtn;
             fireButtonTrigger = fireTrigger;
+            calibrateButton = calibrateBtn;
+            calibrateColorSwatch = swatch;
+            visionDetector = vision;
         }
 
         private void BindEvents()
@@ -113,6 +123,18 @@ namespace ARShooter.UI
             if (reloadButton != null && weapon != null)
             {
                 reloadButton.onClick.AddListener(() => weapon.StartReload());
+            }
+
+            if (calibrateButton != null && visionDetector != null)
+            {
+                calibrateButton.onClick.AddListener(() =>
+                {
+                    if (visionDetector.CalibrateAtReticle() && calibrateColorSwatch != null)
+                    {
+                        var cal = visionDetector.GetComponent<ShirtColorCalibrator>();
+                        if (cal != null) calibrateColorSwatch.color = cal.CalibratedPreviewColor;
+                    }
+                });
             }
 
             if (fireButtonTrigger != null && weapon != null)

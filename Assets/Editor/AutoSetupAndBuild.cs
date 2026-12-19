@@ -18,6 +18,7 @@ using ARShooter.AR;
 using ARShooter.Core;
 using ARShooter.Targets;
 using ARShooter.UI;
+using ARShooter.Vision;
 using ARShooter.Weapon;
 
 namespace ARShooter.Editor
@@ -228,7 +229,7 @@ namespace ARShooter.Editor
             cam.nearClipPlane = 0.05f;
             cam.farClipPlane = 100f;
             arCamGo.AddComponent<AudioListener>();
-            arCamGo.AddComponent<ARCameraManager>();
+            ARCameraManager arCamManager = arCamGo.AddComponent<ARCameraManager>();
             arCamGo.AddComponent<ARCameraBackground>();
             arCamGo.AddComponent<UnityEngine.InputSystem.XR.TrackedPoseDriver>();
             xrOrigin.Camera = cam;
@@ -236,7 +237,7 @@ namespace ARShooter.Editor
             // Procedural 3D Rifle Viewmodel
             var (weaponRoot, muzzlePoint, muzzleFlash) = BuildProceduralRifle(arCamGo.transform);
 
-            // Core Managers
+            // Core Managers & Phase 2 Vision
             GameObject systemsGo = new GameObject("GameSystems");
             systemsGo.AddComponent<GameManager>();
             var permHelper = systemsGo.AddComponent<ARCameraPermissionHelper>();
@@ -244,13 +245,19 @@ namespace ARShooter.Editor
             permSo.FindProperty("arSession").objectReferenceValue = arSession;
             permSo.ApplyModifiedPropertiesWithoutUndo();
 
+            ARCameraFrameSampler frameSampler = systemsGo.AddComponent<ARCameraFrameSampler>();
+            frameSampler.SetCameraManager(arCamManager);
+            ShirtColorCalibrator calibrator = systemsGo.AddComponent<ShirtColorCalibrator>();
+            OpponentVisionDetector visionDetector = systemsGo.AddComponent<OpponentVisionDetector>();
+            visionDetector.SetReferences(frameSampler, calibrator);
+
             systemsGo.AddComponent<DroneSpawner>();
 
             WeaponController weaponCtrl = systemsGo.AddComponent<WeaponController>();
-            weaponCtrl.SetReferences(cam, weaponRoot, muzzlePoint, muzzleFlash);
+            weaponCtrl.SetReferences(cam, weaponRoot, muzzlePoint, muzzleFlash, visionDetector);
 
             // HUD + EventSystem
-            BuildHUDCanvas(weaponCtrl);
+            BuildHUDCanvas(weaponCtrl, visionDetector);
 
             GameObject eventSysGo = new GameObject("EventSystem");
             eventSysGo.AddComponent<EventSystem>();
@@ -309,7 +316,7 @@ namespace ARShooter.Editor
             part.GetComponent<Renderer>().material = mat;
         }
 
-        private static void BuildHUDCanvas(WeaponController weaponCtrl)
+        private static void BuildHUDCanvas(WeaponController weaponCtrl, OpponentVisionDetector visionDetector)
         {
             GameObject canvasGo = new GameObject("HUDCanvas");
             Canvas canvas = canvasGo.AddComponent<Canvas>();
@@ -356,6 +363,12 @@ namespace ARShooter.Editor
             Button adsBtn = CreateRoundButton("ADSButton", canvasGo.transform, new Vector2(1f, 0f), new Vector2(-140f, 140f), new Vector2(150f, 150f), "ADS", new Color(0.15f, 0.18f, 0.24f, 0.75f));
             Button reloadBtn = CreateRoundButton("ReloadButton", canvasGo.transform, new Vector2(1f, 0f), new Vector2(-140f, 310f), new Vector2(110f, 110f), "↻", new Color(0.15f, 0.18f, 0.24f, 0.75f));
 
+            // Top-Right Lock Target Shirt Color Button
+            Button calibrateBtn = CreateRoundButton("CalibrateButton", canvasGo.transform, new Vector2(1f, 1f), new Vector2(-130f, -70f), new Vector2(190f, 64f), "LOCK SHIRT", new Color(0.15f, 0.18f, 0.24f, 0.75f));
+            Image swatch = CreatePanel("ShirtSwatch", calibrateBtn.transform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), Color.red);
+            swatch.rectTransform.anchoredPosition = new Vector2(-75f, 0f);
+            swatch.rectTransform.sizeDelta = new Vector2(28f, 28f);
+
             GameObject popupContainer = new GameObject("DamagePopups");
             popupContainer.transform.SetParent(canvasGo.transform, false);
             RectTransform popupRt = popupContainer.AddComponent<RectTransform>();
@@ -367,7 +380,8 @@ namespace ARShooter.Editor
             hud.ConfigureReferences(
                 weaponCtrl, timerText, elimsText, healthText, ammoText,
                 reloadPrompt, unclearPrompt, hitMarker, vignette, popupContainer.transform,
-                hpSegs, ammoSegs, pauseBtn, adsBtn, reloadBtn, fireTrigger
+                hpSegs, ammoSegs, pauseBtn, adsBtn, reloadBtn, fireTrigger,
+                calibrateBtn, swatch, visionDetector
             );
         }
 

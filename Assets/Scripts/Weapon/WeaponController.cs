@@ -3,6 +3,7 @@ using System.Collections;
 using UnityEngine;
 using ARShooter.Core;
 using ARShooter.Targets;
+using ARShooter.Vision;
 
 namespace ARShooter.Weapon
 {
@@ -16,6 +17,7 @@ namespace ARShooter.Weapon
         [SerializeField] private Transform weaponRoot;
         [SerializeField] private Transform muzzlePoint;
         [SerializeField] private GameObject muzzleFlashObj;
+        [SerializeField] private OpponentVisionDetector visionDetector;
 
         [Header("Viewmodel Poses (Local to Camera)")]
         [SerializeField] private Vector3 hipFireLocalPos = new Vector3(0.18f, -0.18f, 0.42f);
@@ -70,12 +72,13 @@ namespace ARShooter.Weapon
             }
         }
 
-        public void SetReferences(Camera cam, Transform root, Transform muzzle, GameObject flash)
+        public void SetReferences(Camera cam, Transform root, Transform muzzle, GameObject flash, OpponentVisionDetector vision = null)
         {
             arCamera = cam;
             weaponRoot = root;
             muzzlePoint = muzzle;
             muzzleFlashObj = flash;
+            if (vision != null) visionDetector = vision;
         }
 
         public void SetFireHeld(bool held)
@@ -143,6 +146,19 @@ namespace ARShooter.Weapon
                 {
                     int dmg = hitbox.ApplyHit();
                     OnTargetHit?.Invoke(dmg, hit.point, hitbox.IsCriticalZone);
+                }
+            }
+            else if (visionDetector != null)
+            {
+                VisionHitResult visionResult = visionDetector.EvaluateReticleHit(out int visionDmg);
+                if (visionResult == VisionHitResult.UnclearIdentity)
+                {
+                    NotifyTargetUnclear();
+                }
+                else if (visionDmg > 0)
+                {
+                    Vector3 popupWorld = centerRay.origin + centerRay.direction * 3.0f;
+                    OnTargetHit?.Invoke(visionDmg, popupWorld, visionResult == VisionHitResult.Headshot);
                 }
             }
 
