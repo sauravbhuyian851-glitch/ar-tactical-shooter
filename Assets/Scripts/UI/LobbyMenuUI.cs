@@ -1,6 +1,5 @@
 using UnityEngine;
 using UnityEngine.UI;
-using TMPro;
 using ARShooter.Networking;
 
 namespace ARShooter.UI
@@ -16,9 +15,9 @@ namespace ARShooter.UI
         [SerializeField] private Button soloButton;
         [SerializeField] private Button createRoomButton;
         [SerializeField] private Button joinRoomButton;
-        [SerializeField] private TMP_InputField roomCodeInput;
-        [SerializeField] private TMP_InputField relayUrlInput;
-        [SerializeField] private TextMeshProUGUI statusText;
+        [SerializeField] private InputField roomCodeInput;
+        [SerializeField] private InputField relayUrlInput;
+        [SerializeField] private Text statusText;
 
         public void ConfigureReferences(
             GameObject root,
@@ -27,9 +26,9 @@ namespace ARShooter.UI
             Button soloBtn,
             Button createBtn,
             Button joinBtn,
-            TMP_InputField codeInput,
-            TMP_InputField urlInput,
-            TextMeshProUGUI status)
+            InputField codeInput,
+            InputField urlInput,
+            Text status)
         {
             panelRoot = root;
             relayClient = relay;

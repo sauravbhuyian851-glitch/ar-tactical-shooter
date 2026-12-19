@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.UI;
 using UnityEngine.XR.ARFoundation;
 #if UNITY_ANDROID
 using UnityEngine.Android;
@@ -7,36 +8,208 @@ using UnityEngine.Android;
 namespace ARShooter.AR
 {
     /// <summary>
-    /// Ensures runtime camera permissions are granted on Android/iOS and keeps ARSession enabled.
+    /// Ensures runtime camera permissions are granted, activates ARSession,
+    /// and automatically falls back to rear WebCamTexture + Gyroscope if ARCore/ARKit
+    /// is unavailable or slow to initialize on the device.
     /// </summary>
     public class ARCameraPermissionHelper : MonoBehaviour
     {
         [SerializeField] private ARSession arSession;
+        [SerializeField] private ARCameraManager arCameraManager;
+        [SerializeField] private Camera mainCamera;
+        [SerializeField] private RawImage fallbackCameraFeed;
+        [SerializeField] private AspectRatioFitter fallbackAspectFitter;
 
         private bool _permissionRequested;
+        private bool _arFrameReceived;
+        private bool _fallbackActive;
+        private WebCamTexture _webCam;
+        private float _arWaitTimer;
+        private Quaternion _gyroInitialOffset = Quaternion.identity;
+        private bool _gyroInitialized;
+
+        public WebCamTexture ActiveWebCam => _fallbackActive ? _webCam : null;
+
+        public void Configure(ARSession session, ARCameraManager camMgr, Camera cam, RawImage feed, AspectRatioFitter fitter)
+        {
+            arSession = session;
+            arCameraManager = camMgr;
+            mainCamera = cam;
+            fallbackCameraFeed = feed;
+            fallbackAspectFitter = fitter;
+        }
+
+        private void OnEnable()
+        {
+            if (arCameraManager != null)
+            {
+                arCameraManager.frameReceived += OnARFrameReceived;
+            }
+        }
+
+        private void OnDisable()
+        {
+            if (arCameraManager != null)
+            {
+                arCameraManager.frameReceived -= OnARFrameReceived;
+            }
+        }
 
         private void Start()
         {
+            if (fallbackCameraFeed != null)
+            {
+                fallbackCameraFeed.gameObject.SetActive(false);
+            }
             EnsureCameraPermission();
+        }
+
+        private void Update()
+        {
+            if (!_arFrameReceived && !_fallbackActive && HasCameraPermission())
+            {
+                _arWaitTimer += Time.deltaTime;
+                bool unsupported = ARSession.state == ARSessionState.Unsupported
+                                || ARSession.state == ARSessionState.NeedsInstall;
+                if (unsupported || _arWaitTimer > 2.0f)
+                {
+                    StartFallbackWebCam();
+                }
+            }
+
+            if (_fallbackActive && _webCam != null && _webCam.isPlaying)
+            {
+                UpdateFallbackCameraAspect();
+                UpdateGyroRotation();
+            }
         }
 
         public void EnsureCameraPermission()
         {
-#if UNITY_ANDROID
-            if (!Permission.HasUserAuthorizedPermission(Permission.Camera))
+            if (!HasCameraPermission())
             {
+#if UNITY_ANDROID
                 if (!_permissionRequested)
                 {
                     _permissionRequested = true;
                     Permission.RequestUserPermission(Permission.Camera);
                 }
+#endif
                 return;
             }
-#endif
+
             if (arSession != null && !arSession.enabled)
             {
                 arSession.enabled = true;
             }
+            if (arCameraManager != null && !arCameraManager.enabled)
+            {
+                arCameraManager.enabled = true;
+            }
+        }
+
+        private static bool HasCameraPermission()
+        {
+#if UNITY_ANDROID
+            return Permission.HasUserAuthorizedPermission(Permission.Camera);
+#else
+            return true;
+#endif
+        }
+
+        private void OnARFrameReceived(ARCameraFrameEventArgs args)
+        {
+            _arFrameReceived = true;
+            if (_fallbackActive)
+            {
+                StopFallbackWebCam();
+            }
+        }
+
+        private void StartFallbackWebCam()
+        {
+            if (_fallbackActive || fallbackCameraFeed == null) return;
+
+            WebCamDevice[] devices = WebCamTexture.devices;
+            if (devices == null || devices.Length == 0) return;
+
+            string chosenName = devices[0].name;
+            for (int i = 0; i < devices.Length; i++)
+            {
+                if (!devices[i].isFrontFacing)
+                {
+                    chosenName = devices[i].name;
+                    break;
+                }
+            }
+
+            _webCam = new WebCamTexture(chosenName, 1280, 720, 30);
+            _webCam.Play();
+
+            fallbackCameraFeed.texture = _webCam;
+            fallbackCameraFeed.gameObject.SetActive(true);
+
+            if (mainCamera != null)
+            {
+                mainCamera.clearFlags = CameraClearFlags.Depth;
+            }
+
+            if (SystemInfo.supportsGyroscope)
+            {
+                Input.gyro.enabled = true;
+            }
+
+            _fallbackActive = true;
+        }
+
+        private void StopFallbackWebCam()
+        {
+            _fallbackActive = false;
+            if (_webCam != null)
+            {
+                _webCam.Stop();
+                Destroy(_webCam);
+                _webCam = null;
+            }
+            if (fallbackCameraFeed != null)
+            {
+                fallbackCameraFeed.gameObject.SetActive(false);
+            }
+            if (mainCamera != null)
+            {
+                mainCamera.clearFlags = CameraClearFlags.SolidColor;
+            }
+        }
+
+        private void UpdateFallbackCameraAspect()
+        {
+            if (fallbackAspectFitter != null && _webCam.height > 0)
+            {
+                fallbackAspectFitter.aspectRatio = (float)_webCam.width / _webCam.height;
+            }
+            if (fallbackCameraFeed != null)
+            {
+                float scaleY = _webCam.videoVerticallyMirrored ? -1f : 1f;
+                fallbackCameraFeed.rectTransform.localScale = new Vector3(1f, scaleY, 1f);
+                fallbackCameraFeed.rectTransform.localEulerAngles = new Vector3(0f, 0f, -_webCam.videoRotationAngle);
+            }
+        }
+
+        private void UpdateGyroRotation()
+        {
+            if (mainCamera == null || !SystemInfo.supportsGyroscope || !Input.gyro.enabled) return;
+
+            Quaternion attitude = Input.gyro.attitude;
+            Quaternion converted = new Quaternion(attitude.x, attitude.y, -attitude.z, -attitude.w);
+            Quaternion aligned = Quaternion.Euler(90f, 0f, 0f) * converted;
+
+            if (!_gyroInitialized)
+            {
+                _gyroInitialOffset = Quaternion.Inverse(aligned);
+                _gyroInitialized = true;
+            }
+
+            mainCamera.transform.localRotation = _gyroInitialOffset * aligned;
         }
 
         private void OnApplicationFocus(bool hasFocus)
@@ -45,6 +218,11 @@ namespace ARShooter.AR
             {
                 EnsureCameraPermission();
             }
+        }
+
+        private void OnDestroy()
+        {
+            StopFallbackWebCam();
         }
     }
 }

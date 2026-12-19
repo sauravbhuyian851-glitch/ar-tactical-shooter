@@ -3,19 +3,21 @@ using Unity.Collections;
 using UnityEngine;
 using UnityEngine.XR.ARFoundation;
 using UnityEngine.XR.ARSubsystems;
+using ARShooter.AR;
 
 namespace ARShooter.Vision
 {
     /// <summary>
-    /// Samples downscaled RGB frames from ARCameraManager at a fixed interval
-    /// for low-overhead on-device computer vision without per-frame GC allocations.
+    /// Samples downscaled RGB frames from ARCameraManager (or WebCamTexture fallback)
+    /// at ~15 FPS for low-overhead on-device computer vision.
     /// </summary>
     public class ARCameraFrameSampler : MonoBehaviour
     {
         [SerializeField] private ARCameraManager cameraManager;
+        [SerializeField] private ARCameraPermissionHelper permissionHelper;
         [SerializeField] private int sampleWidth = 160;
         [SerializeField] private int sampleHeight = 90;
-        [SerializeField] private float sampleInterval = 0.066f; // ~15 FPS
+        [SerializeField] private float sampleInterval = 0.066f;
 
         private Texture2D _cpuTexture;
         private Color32[] _pixelBuffer;
@@ -36,19 +38,27 @@ namespace ARShooter.Vision
 
         private void Update()
         {
-            if (cameraManager == null || Time.time < _nextSampleTime) return;
+            if (Time.time < _nextSampleTime) return;
             _nextSampleTime = Time.time + sampleInterval;
-            TryCaptureFrame();
+
+            if (!TryCaptureARFrame())
+            {
+                TryCaptureWebCamFallback();
+            }
         }
 
-        public void SetCameraManager(ARCameraManager manager)
+        public void SetCameraManager(ARCameraManager manager, ARCameraPermissionHelper helper = null)
         {
             cameraManager = manager;
+            if (helper != null) permissionHelper = helper;
         }
 
-        private void TryCaptureFrame()
+        private bool TryCaptureARFrame()
         {
-            if (!cameraManager.TryAcquireLatestCpuImage(out XRCpuImage image)) return;
+            if (cameraManager == null || !cameraManager.TryAcquireLatestCpuImage(out XRCpuImage image))
+            {
+                return false;
+            }
 
             using (image)
             {
@@ -71,12 +81,38 @@ namespace ARShooter.Vision
                     _pixelBuffer = _cpuTexture.GetPixels32();
                     HasFrame = true;
                     OnFrameSampled?.Invoke(_pixelBuffer, sampleWidth, sampleHeight);
+                    return true;
                 }
                 finally
                 {
                     buffer.Dispose();
                 }
             }
+        }
+
+        private void TryCaptureWebCamFallback()
+        {
+            if (permissionHelper == null) return;
+            WebCamTexture webCam = permissionHelper.ActiveWebCam;
+            if (webCam == null || !webCam.isPlaying || webCam.width < 16) return;
+
+            Color32[] full = webCam.GetPixels32();
+            int fw = webCam.width;
+            int fh = webCam.height;
+            if (full == null || full.Length < fw * fh) return;
+
+            for (int y = 0; y < sampleHeight; y++)
+            {
+                int sy = (y * fh) / sampleHeight;
+                for (int x = 0; x < sampleWidth; x++)
+                {
+                    int sx = (x * fw) / sampleWidth;
+                    _pixelBuffer[y * sampleWidth + x] = full[sy * fw + sx];
+                }
+            }
+
+            HasFrame = true;
+            OnFrameSampled?.Invoke(_pixelBuffer, sampleWidth, sampleHeight);
         }
 
         private void OnDestroy()

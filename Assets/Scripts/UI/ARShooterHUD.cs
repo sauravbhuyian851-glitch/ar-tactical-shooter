@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.EventSystems;
-using TMPro;
 using ARShooter.Core;
 using ARShooter.Vision;
 using ARShooter.Weapon;
@@ -11,22 +10,23 @@ using ARShooter.Weapon;
 namespace ARShooter.UI
 {
     /// <summary>
-    /// Manages the tactical AR HUD: segmented health/ammo bars, timer, touch buttons,
-    /// hit markers, floating damage numbers, red damage vignette, and unclear-target alert.
+    /// Manages the tactical AR HUD using built-in Unity UI Text so labels always render cleanly
+    /// in headless builds without external TMP font dependencies.
     /// </summary>
     public class ARShooterHUD : MonoBehaviour
     {
         [Header("References")]
         [SerializeField] private WeaponController weapon;
-        [SerializeField] private TextMeshProUGUI timerText;
-        [SerializeField] private TextMeshProUGUI eliminationsText;
-        [SerializeField] private TextMeshProUGUI healthText;
-        [SerializeField] private TextMeshProUGUI ammoText;
-        [SerializeField] private TextMeshProUGUI reloadPromptText;
-        [SerializeField] private TextMeshProUGUI unclearTargetText;
+        [SerializeField] private Text timerText;
+        [SerializeField] private Text eliminationsText;
+        [SerializeField] private Text healthText;
+        [SerializeField] private Text ammoText;
+        [SerializeField] private Text reloadPromptText;
+        [SerializeField] private Text unclearTargetText;
         [SerializeField] private Image hitMarkerImage;
         [SerializeField] private Image damageVignetteImage;
         [SerializeField] private Transform damagePopupContainer;
+        [SerializeField] private Font popupFont;
 
         [Header("Segmented Bars")]
         [SerializeField] private List<Image> healthSegments = new List<Image>();
@@ -47,18 +47,27 @@ namespace ARShooter.UI
 
         private void Start()
         {
+            if (popupFont == null) popupFont = LoadDefaultFont();
             BindEvents();
             HideTransientElements();
         }
 
+        public static Font LoadDefaultFont()
+        {
+            Font f = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (f == null) f = Resources.GetBuiltinResource<Font>("Arial.ttf");
+            if (f == null) f = Font.CreateDynamicFontFromOSFont("Arial", 32);
+            return f;
+        }
+
         public void ConfigureReferences(
             WeaponController weaponCtrl,
-            TextMeshProUGUI timer,
-            TextMeshProUGUI elims,
-            TextMeshProUGUI hp,
-            TextMeshProUGUI ammo,
-            TextMeshProUGUI reloadPrompt,
-            TextMeshProUGUI unclearPrompt,
+            Text timer,
+            Text elims,
+            Text hp,
+            Text ammo,
+            Text reloadPrompt,
+            Text unclearPrompt,
             Image hitMarker,
             Image vignette,
             Transform popupParent,
@@ -70,7 +79,8 @@ namespace ARShooter.UI
             EventTrigger fireTrigger,
             Button calibrateBtn = null,
             Image swatch = null,
-            OpponentVisionDetector vision = null)
+            OpponentVisionDetector vision = null,
+            Font uiFont = null)
         {
             weapon = weaponCtrl;
             timerText = timer;
@@ -91,6 +101,7 @@ namespace ARShooter.UI
             calibrateButton = calibrateBtn;
             calibrateColorSwatch = swatch;
             visionDetector = vision;
+            popupFont = uiFont;
         }
 
         private void BindEvents()
@@ -235,20 +246,23 @@ namespace ARShooter.UI
 
             GameObject go = new GameObject("DamagePopup");
             go.transform.SetParent(damagePopupContainer, false);
-            TextMeshProUGUI tmp = go.AddComponent<TextMeshProUGUI>();
-            tmp.text = damage.ToString();
-            tmp.fontSize = isCritical ? 44 : 34;
-            tmp.fontStyle = FontStyles.Bold;
-            tmp.color = isCritical ? new Color(1f, 0.85f, 0.2f) : Color.white;
-            tmp.alignment = TextAlignmentOptions.Center;
+            Text txt = go.AddComponent<Text>();
+            txt.font = popupFont != null ? popupFont : LoadDefaultFont();
+            txt.text = damage.ToString();
+            txt.fontSize = isCritical ? 46 : 36;
+            txt.fontStyle = FontStyle.Bold;
+            txt.color = isCritical ? new Color(1f, 0.85f, 0.2f) : Color.white;
+            txt.alignment = TextAnchor.MiddleCenter;
+            txt.horizontalOverflow = HorizontalWrapMode.Overflow;
+            txt.verticalOverflow = VerticalWrapMode.Overflow;
 
             Vector3 screenPos = Camera.main.WorldToScreenPoint(worldPos);
             go.GetComponent<RectTransform>().position = screenPos;
 
-            StartCoroutine(AnimatePopupRoutine(go, tmp));
+            StartCoroutine(AnimatePopupRoutine(go, txt));
         }
 
-        private static IEnumerator AnimatePopupRoutine(GameObject go, TextMeshProUGUI tmp)
+        private static IEnumerator AnimatePopupRoutine(GameObject go, Text txt)
         {
             float duration = 0.65f;
             float elapsed = 0f;
@@ -260,9 +274,9 @@ namespace ARShooter.UI
                 elapsed += Time.deltaTime;
                 float t = elapsed / duration;
                 rt.position = startPos + Vector3.up * (t * 60f);
-                Color c = tmp.color;
+                Color c = txt.color;
                 c.a = 1f - t;
-                tmp.color = c;
+                txt.color = c;
                 yield return null;
             }
 
