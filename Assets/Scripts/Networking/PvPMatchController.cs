@@ -6,7 +6,8 @@ using ARShooter.Weapon;
 namespace ARShooter.Networking
 {
     /// <summary>
-    /// Bridges WeaponController, GameManager, and PvPRelayClient for 1v1 PvP vs Solo Practice.
+    /// Bridges WeaponController, GameManager, DroneSpawner, and PvPRelayClient
+    /// for Solo Practice, 1v1 PvP, and Team Deathmatch.
     /// </summary>
     public class PvPMatchController : MonoBehaviour
     {
@@ -39,15 +40,34 @@ namespace ARShooter.Networking
         public void StartSoloPractice()
         {
             IsPvPMode = false;
-            if (droneSpawner != null) droneSpawner.gameObject.SetActive(true);
+            weapon?.ResetMatchStats();
             GameManager.Instance?.StartMatch();
+            if (droneSpawner != null)
+            {
+                droneSpawner.gameObject.SetActive(true);
+                droneSpawner.ClearAndRespawn();
+            }
         }
 
         public void StartPvPMatch()
         {
             IsPvPMode = true;
             if (droneSpawner != null) droneSpawner.gameObject.SetActive(false);
+            weapon?.ResetMatchStats();
             GameManager.Instance?.StartMatch();
+        }
+
+        public void RestartCurrentMode()
+        {
+            if (IsPvPMode)
+            {
+                relayClient?.SendRespawn();
+                StartPvPMatch();
+            }
+            else
+            {
+                StartSoloPractice();
+            }
         }
 
         private void HandleLocalHit(int damage, Vector3 worldPos, bool isHeadshot)
@@ -56,9 +76,14 @@ namespace ARShooter.Networking
             relayClient.SendHit(damage, isHeadshot);
         }
 
-        private void HandleRemoteHit(int damage, bool isHeadshot)
+        private void HandleRemoteHit(int damage, bool isHeadshot, string attackerTeam)
         {
-            if (!IsPvPMode || GameManager.Instance == null) return;
+            if (!IsPvPMode || GameManager.Instance == null || relayClient == null) return;
+            // Ignore friendly fire in Team Deathmatch when both players share a team
+            if (!string.IsNullOrEmpty(attackerTeam) && attackerTeam == relayClient.LocalTeam)
+            {
+                return;
+            }
             GameManager.Instance.ApplyDamage(damage);
         }
     }

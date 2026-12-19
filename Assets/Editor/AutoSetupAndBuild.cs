@@ -14,6 +14,7 @@ using UnityEngine.XR.ARFoundation;
 using UnityEngine.XR.Management;
 using Unity.XR.CoreUtils;
 using ARShooter.AR;
+using ARShooter.Audio;
 using ARShooter.Core;
 using ARShooter.Networking;
 using ARShooter.Targets;
@@ -212,7 +213,7 @@ namespace ARShooter.Editor
             GameObject lightGo = new GameObject("Directional Light");
             Light light = lightGo.AddComponent<Light>();
             light.type = LightType.Directional;
-            light.intensity = 1.25f;
+            light.intensity = 1.3f;
             lightGo.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
 
             // AR Session
@@ -240,15 +241,16 @@ namespace ARShooter.Editor
             arCamGo.AddComponent<ARCameraBackground>();
             xrOrigin.Camera = cam;
 
-            // Fallback WebCam Background Canvas (renders behind 3D scene if ARCore is unavailable)
+            // Fallback WebCam Background Canvas
             var (fallbackRawImg, fallbackFitter) = BuildFallbackCameraCanvas(cam);
 
-            // Procedural 3D Rifle Viewmodel
+            // Procedural 3D Tactical Rifle + Armored Left Arm
             var (weaponRoot, muzzlePoint, muzzleFlash) = BuildProceduralRifle(arCamGo.transform);
 
-            // Core Managers & Phase 2 Vision
+            // Core Managers, SFX & Vision
             GameObject systemsGo = new GameObject("GameSystems");
             systemsGo.AddComponent<GameManager>();
+            systemsGo.AddComponent<ProceduralSFX>();
 
             ARCameraPermissionHelper permHelper = systemsGo.AddComponent<ARCameraPermissionHelper>();
             permHelper.Configure(arSession, arCamManager, cam, fallbackRawImg, fallbackFitter);
@@ -260,6 +262,7 @@ namespace ARShooter.Editor
             visionDetector.SetReferences(frameSampler, calibrator);
 
             DroneSpawner spawner = systemsGo.AddComponent<DroneSpawner>();
+            spawner.gameObject.SetActive(false); // Activated when Solo Practice starts
 
             WeaponController weaponCtrl = systemsGo.AddComponent<WeaponController>();
             weaponCtrl.SetReferences(cam, weaponRoot, muzzlePoint, muzzleFlash, visionDetector);
@@ -268,7 +271,7 @@ namespace ARShooter.Editor
             PvPMatchController matchCtrl = systemsGo.AddComponent<PvPMatchController>();
             matchCtrl.SetReferences(relayClient, weaponCtrl, spawner);
 
-            // HUD + Lobby + EventSystem (Legacy StandaloneInputModule matches activeInputHandler=0)
+            // HUD + Lobby + Pause + Summary + EventSystem
             BuildHUDCanvas(weaponCtrl, visionDetector, relayClient, matchCtrl);
 
             GameObject eventSysGo = new GameObject("EventSystem");
@@ -309,33 +312,47 @@ namespace ARShooter.Editor
         {
             GameObject root = new GameObject("RifleViewmodel");
             root.transform.SetParent(parentCam, false);
-            root.transform.localPosition = new Vector3(0.18f, -0.18f, 0.42f);
+            root.transform.localPosition = new Vector3(0.16f, -0.17f, 0.40f);
 
-            Material darkMetal = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = new Color(0.14f, 0.16f, 0.19f) };
-            Material gunMetal = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = new Color(0.26f, 0.28f, 0.32f) };
-            Material sightDotMat = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { color = new Color(0.2f, 1f, 0.45f) };
+            Material darkMetal = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = new Color(0.12f, 0.13f, 0.15f) };
+            Material gunMetal = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = new Color(0.24f, 0.26f, 0.30f) };
+            Material railMat = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = new Color(0.18f, 0.19f, 0.21f) };
+            Material armorMat = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = new Color(0.22f, 0.27f, 0.32f) };
+            Material gloveMat = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = new Color(0.08f, 0.08f, 0.09f) };
+            Material sightDotMat = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { color = new Color(0.25f, 1f, 0.45f) };
 
-            CreatePart("Receiver", root.transform, new Vector3(0f, 0f, 0f), new Vector3(0.055f, 0.075f, 0.28f), darkMetal);
-            CreatePart("Barrel", root.transform, new Vector3(0f, 0.015f, 0.24f), new Vector3(0.022f, 0.022f, 0.26f), gunMetal);
-            CreatePart("Handguard", root.transform, new Vector3(0f, 0.01f, 0.17f), new Vector3(0.048f, 0.052f, 0.18f), darkMetal);
-            CreatePart("Magazine", root.transform, new Vector3(0f, -0.08f, 0.04f), new Vector3(0.032f, 0.12f, 0.06f), gunMetal);
+            // Main Rifle Body
+            CreatePart("Receiver", root.transform, new Vector3(0f, 0f, 0f), new Vector3(0.056f, 0.072f, 0.26f), darkMetal);
+            CreatePart("TopRail", root.transform, new Vector3(0f, 0.041f, 0.03f), new Vector3(0.036f, 0.012f, 0.34f), railMat);
+            CreatePart("Handguard", root.transform, new Vector3(0f, 0.008f, 0.18f), new Vector3(0.050f, 0.054f, 0.20f), darkMetal);
+            CreatePart("Barrel", root.transform, new Vector3(0f, 0.012f, 0.31f), new Vector3(0.020f, 0.020f, 0.18f), gunMetal);
+            CreatePart("Suppressor", root.transform, new Vector3(0f, 0.012f, 0.39f), new Vector3(0.032f, 0.032f, 0.10f), darkMetal);
+            CreatePart("Stock", root.transform, new Vector3(0f, -0.01f, -0.17f), new Vector3(0.042f, 0.085f, 0.14f), gunMetal);
+            CreatePart("PistolGrip", root.transform, new Vector3(0f, -0.068f, -0.08f), new Vector3(0.034f, 0.085f, 0.042f), gloveMat, new Vector3(18f, 0f, 0f));
+            CreatePart("Magazine", root.transform, new Vector3(0f, -0.085f, 0.045f), new Vector3(0.032f, 0.115f, 0.058f), gunMetal, new Vector3(-8f, 0f, 0f));
 
-            // Rear Iron Sight (Left/Right posts)
-            CreatePart("RearSightLeft", root.transform, new Vector3(-0.014f, 0.055f, -0.08f), new Vector3(0.006f, 0.028f, 0.015f), darkMetal);
-            CreatePart("RearSightRight", root.transform, new Vector3(0.014f, 0.055f, -0.08f), new Vector3(0.006f, 0.028f, 0.015f), darkMetal);
-            // Front Iron Sight Post + Illuminated Green Tip
-            CreatePart("FrontSightPost", root.transform, new Vector3(0f, 0.055f, 0.22f), new Vector3(0.005f, 0.028f, 0.01f), darkMetal);
-            CreatePart("FrontSightTip", root.transform, new Vector3(0f, 0.07f, 0.22f), new Vector3(0.006f, 0.006f, 0.011f), sightDotMat);
+            // Detailed Rear Iron Sight Ears & Aperture Frame
+            CreatePart("RearSightBase", root.transform, new Vector3(0f, 0.052f, -0.065f), new Vector3(0.042f, 0.014f, 0.024f), railMat);
+            CreatePart("RearSightLeftEar", root.transform, new Vector3(-0.018f, 0.072f, -0.065f), new Vector3(0.007f, 0.032f, 0.018f), darkMetal, new Vector3(0f, 0f, 8f));
+            CreatePart("RearSightRightEar", root.transform, new Vector3(0.018f, 0.072f, -0.065f), new Vector3(0.007f, 0.032f, 0.018f), darkMetal, new Vector3(0f, 0f, -8f));
+
+            // Front Iron Sight Post + Glowing Tritium Tip
+            CreatePart("FrontSightPost", root.transform, new Vector3(0f, 0.062f, 0.25f), new Vector3(0.005f, 0.028f, 0.008f), darkMetal);
+            CreatePart("FrontSightTip", root.transform, new Vector3(0f, 0.077f, 0.25f), new Vector3(0.006f, 0.006f, 0.010f), sightDotMat);
+
+            // Armored Left Forearm & Gloved Hand gripping the handguard
+            CreatePart("LeftForearm", root.transform, new Vector3(-0.095f, -0.085f, 0.02f), new Vector3(0.065f, 0.065f, 0.24f), armorMat, new Vector3(-18f, 22f, 0f));
+            CreatePart("LeftGlove", root.transform, new Vector3(-0.026f, -0.022f, 0.16f), new Vector3(0.056f, 0.048f, 0.085f), gloveMat);
 
             GameObject muzzle = new GameObject("MuzzlePoint");
             muzzle.transform.SetParent(root.transform, false);
-            muzzle.transform.localPosition = new Vector3(0f, 0.015f, 0.38f);
+            muzzle.transform.localPosition = new Vector3(0f, 0.012f, 0.45f);
 
             GameObject flash = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             flash.name = "MuzzleFlash";
             Object.DestroyImmediate(flash.GetComponent<Collider>());
             flash.transform.SetParent(muzzle.transform, false);
-            flash.transform.localScale = Vector3.one * 0.06f;
+            flash.transform.localScale = Vector3.one * 0.07f;
             flash.GetComponent<Renderer>().material = new Material(Shader.Find("Universal Render Pipeline/Unlit"))
             {
                 color = new Color(1f, 0.85f, 0.25f)
@@ -345,13 +362,14 @@ namespace ARShooter.Editor
             return (root.transform, muzzle.transform, flash);
         }
 
-        private static void CreatePart(string name, Transform parent, Vector3 localPos, Vector3 scale, Material mat)
+        private static void CreatePart(string name, Transform parent, Vector3 localPos, Vector3 scale, Material mat, Vector3 euler = default)
         {
             GameObject part = GameObject.CreatePrimitive(PrimitiveType.Cube);
             part.name = name;
             Object.DestroyImmediate(part.GetComponent<Collider>());
             part.transform.SetParent(parent, false);
             part.transform.localPosition = localPos;
+            part.transform.localRotation = Quaternion.Euler(euler);
             part.transform.localScale = scale;
             part.GetComponent<Renderer>().material = mat;
         }
@@ -380,7 +398,7 @@ namespace ARShooter.Editor
             vignette.raycastTarget = false;
 
             // Top-Left Pause & Timer
-            Button pauseBtn = CreateRoundButton("PauseButton", canvasGo.transform, new Vector2(0f, 1f), new Vector2(70f, -70f), new Vector2(84f, 84f), "||", new Color(0.1f, 0.12f, 0.16f, 0.72f), uiFont);
+            Button pauseBtn = CreateRoundButton("PauseButton", canvasGo.transform, new Vector2(0f, 1f), new Vector2(70f, -70f), new Vector2(84f, 84f), "||", new Color(0.1f, 0.12f, 0.16f, 0.78f), uiFont);
             Text timerText = CreateUIText("TimerText", canvasGo.transform, new Vector2(0f, 1f), new Vector2(215f, -70f), new Vector2(180f, 60f), "02:00", 38, Color.white, uiFont);
             Text elimsText = CreateUIText("ElimsText", canvasGo.transform, new Vector2(0f, 1f), new Vector2(410f, -70f), new Vector2(200f, 50f), "KILLS: 0", 28, new Color(0.85f, 0.95f, 1f), uiFont);
 
@@ -393,22 +411,22 @@ namespace ARShooter.Editor
             List<Image> ammoSegs = CreateSegmentedColumn("AmmoSegments", canvasGo.transform, new Vector2(1f, 0.5f), new Vector2(-70f, 0f), 20);
 
             // Center Reticle, X HitMarker, Prompts
-            CreateUIText("CrosshairDot", canvasGo.transform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(40f, 40f), "+", 36, new Color(1f, 1f, 1f, 0.8f), uiFont);
+            Text crosshairText = CreateUIText("CrosshairDot", canvasGo.transform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(40f, 40f), "+", 38, new Color(1f, 1f, 1f, 0.85f), uiFont);
             Image hitMarker = CreateXHitMarker("HitMarker", canvasGo.transform);
 
             Text reloadPrompt = CreateUIText("ReloadPrompt", canvasGo.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -95f), new Vector2(320f, 55f), "RELOAD", 34, new Color(1f, 0.25f, 0.25f), uiFont);
             Text unclearPrompt = CreateUIText("UnclearTargetPrompt", canvasGo.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 115f), new Vector2(900f, 65f), "TARGET IDENTITY UNCLEAR — CHANGE ANGLE", 32, new Color(1f, 0.2f, 0.2f), uiFont);
 
-            // Bottom-Left Fire Button
-            Button fireBtn = CreateRoundButton("FireButton", canvasGo.transform, new Vector2(0f, 0f), new Vector2(150f, 145f), new Vector2(165f, 165f), "FIRE", new Color(0.85f, 0.2f, 0.2f, 0.78f), uiFont);
+            // Bottom-Left Circular Fire Button
+            Button fireBtn = CreateRoundButton("FireButton", canvasGo.transform, new Vector2(0f, 0f), new Vector2(150f, 145f), new Vector2(170f, 170f), "FIRE", new Color(0.88f, 0.22f, 0.22f, 0.84f), uiFont);
             EventTrigger fireTrigger = fireBtn.gameObject.AddComponent<EventTrigger>();
 
-            // Bottom-Right ADS & Reload Buttons
-            Button adsBtn = CreateRoundButton("ADSButton", canvasGo.transform, new Vector2(1f, 0f), new Vector2(-145f, 140f), new Vector2(155f, 155f), "ADS", new Color(0.15f, 0.18f, 0.24f, 0.82f), uiFont);
-            Button reloadBtn = CreateRoundButton("ReloadButton", canvasGo.transform, new Vector2(1f, 0f), new Vector2(-145f, 320f), new Vector2(115f, 115f), "RELOAD", new Color(0.15f, 0.18f, 0.24f, 0.82f), uiFont);
+            // Bottom-Right Circular ADS & Reload Buttons
+            Button adsBtn = CreateRoundButton("ADSButton", canvasGo.transform, new Vector2(1f, 0f), new Vector2(-145f, 140f), new Vector2(155f, 155f), "ADS", new Color(0.15f, 0.18f, 0.24f, 0.85f), uiFont);
+            Button reloadBtn = CreateRoundButton("ReloadButton", canvasGo.transform, new Vector2(1f, 0f), new Vector2(-145f, 325f), new Vector2(118f, 118f), "RELOAD", new Color(0.15f, 0.18f, 0.24f, 0.85f), uiFont);
 
             // Top-Right Lock Target Shirt Color Button
-            Button calibrateBtn = CreateRoundButton("CalibrateButton", canvasGo.transform, new Vector2(1f, 1f), new Vector2(-145f, -70f), new Vector2(210f, 66f), "LOCK SHIRT", new Color(0.15f, 0.18f, 0.24f, 0.82f), uiFont);
+            Button calibrateBtn = CreateRoundButton("CalibrateButton", canvasGo.transform, new Vector2(1f, 1f), new Vector2(-145f, -70f), new Vector2(215f, 66f), "LOCK SHIRT", new Color(0.15f, 0.18f, 0.24f, 0.82f), uiFont);
             Image swatch = CreatePanel("ShirtSwatch", calibrateBtn.transform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), Color.red);
             swatch.rectTransform.anchoredPosition = new Vector2(22f, 0f);
             swatch.rectTransform.sizeDelta = new Vector2(24f, 24f);
@@ -422,41 +440,84 @@ namespace ARShooter.Editor
             popupRt.offsetMin = Vector2.zero;
             popupRt.offsetMax = Vector2.zero;
 
-            hud.ConfigureReferences(
-                weaponCtrl, timerText, elimsText, healthText, ammoText,
-                reloadPrompt, unclearPrompt, hitMarker, vignette, popupContainer.transform,
-                hpSegs, ammoSegs, pauseBtn, adsBtn, reloadBtn, fireTrigger,
-                calibrateBtn, swatch, visionDetector, uiFont
-            );
+            GameObject lobbyObj = BuildLobbyOverlay(canvasGo.transform, relayClient, matchCtrl, weaponCtrl, uiFont);
+            var (pauseObj, resumeBtn, pauseLobbyBtn) = BuildPauseOverlay(canvasGo.transform, uiFont);
+            var (summaryObj, summaryTitle, summaryStats, playAgainBtn, summaryLobbyBtn) = BuildSummaryOverlay(canvasGo.transform, uiFont);
 
-            BuildLobbyOverlay(canvasGo.transform, relayClient, matchCtrl, uiFont);
+            hud.ConfigureReferences(
+                weaponCtrl, matchCtrl, timerText, elimsText, healthText, ammoText,
+                reloadPrompt, unclearPrompt, crosshairText, hitMarker, vignette, popupContainer.transform,
+                hpSegs, ammoSegs, pauseBtn, adsBtn, reloadBtn, fireTrigger,
+                calibrateBtn, swatch, visionDetector, uiFont,
+                lobbyObj, pauseObj, resumeBtn, pauseLobbyBtn,
+                summaryObj, summaryTitle, summaryStats, playAgainBtn, summaryLobbyBtn
+            );
         }
 
-        private static void BuildLobbyOverlay(Transform canvasRoot, PvPRelayClient relayClient, PvPMatchController matchCtrl, Font uiFont)
+        private static GameObject BuildLobbyOverlay(Transform canvasRoot, PvPRelayClient relayClient, PvPMatchController matchCtrl, WeaponController weaponCtrl, Font uiFont)
         {
-            // Compact centered card so the live camera feed stays visible around it
             GameObject cardGo = new GameObject("LobbyOverlay");
             cardGo.transform.SetParent(canvasRoot, false);
             Image overlay = cardGo.AddComponent<Image>();
-            overlay.color = new Color(0.06f, 0.08f, 0.12f, 0.86f);
+            overlay.color = new Color(0.06f, 0.08f, 0.12f, 0.88f);
             RectTransform rt = overlay.rectTransform;
             rt.anchorMin = new Vector2(0.5f, 0.5f);
             rt.anchorMax = new Vector2(0.5f, 0.5f);
             rt.anchoredPosition = Vector2.zero;
-            rt.sizeDelta = new Vector2(780f, 520f);
+            rt.sizeDelta = new Vector2(820f, 600f);
 
             LobbyMenuUI lobby = cardGo.AddComponent<LobbyMenuUI>();
 
-            CreateUIText("Title", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 195f), new Vector2(700f, 70f), "AR TACTICAL SHOOTER", 42, Color.white, uiFont);
-            Button soloBtn = CreateRoundButton("SoloBtn", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 105f), new Vector2(440f, 76f), "SOLO TARGET PRACTICE", new Color(0.18f, 0.58f, 0.36f), uiFont);
+            CreateUIText("Title", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 240f), new Vector2(720f, 65f), "AR TACTICAL SHOOTER", 42, Color.white, uiFont);
+            Button soloBtn = CreateRoundButton("SoloBtn", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 155f), new Vector2(480f, 72f), "SOLO TARGET PRACTICE", new Color(0.18f, 0.58f, 0.36f), uiFont);
 
-            InputField urlInput = CreateInputField("RelayUrlInput", overlay.transform, new Vector2(0f, 15f), new Vector2(560f, 56f), "wss://ar-shooter-relay.onrender.com", uiFont);
-            InputField codeInput = CreateInputField("RoomCodeInput", overlay.transform, new Vector2(-135f, -62f), new Vector2(260f, 62f), "CODE", uiFont);
-            Button createBtn = CreateRoundButton("CreateRoomBtn", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(135f, -62f), new Vector2(240f, 62f), "CREATE 1v1", new Color(0.2f, 0.44f, 0.85f), uiFont);
-            Button joinBtn = CreateRoundButton("JoinRoomBtn", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -142f), new Vector2(440f, 64f), "JOIN 1v1 ROOM", new Color(0.26f, 0.32f, 0.44f), uiFont);
-            Text statusText = CreateUIText("LobbyStatus", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -212f), new Vector2(740f, 50f), "Choose Solo Practice or 1v1 Online PvP", 24, new Color(0.85f, 0.9f, 1f), uiFont);
+            // Weapon & Team Selector Row
+            Button weaponBtn = CreateRoundButton("WeaponToggleBtn", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(-135f, 70f), new Vector2(250f, 56f), "WEAPON: RIFLE (20)", new Color(0.22f, 0.26f, 0.34f), uiFont);
+            Button teamBtn = CreateRoundButton("TeamToggleBtn", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(135f, 70f), new Vector2(250f, 56f), "TEAM: RED", new Color(0.75f, 0.22f, 0.22f), uiFont);
 
-            lobby.ConfigureReferences(overlay.gameObject, relayClient, matchCtrl, soloBtn, createBtn, joinBtn, codeInput, urlInput, statusText);
+            InputField urlInput = CreateInputField("RelayUrlInput", overlay.transform, new Vector2(0f, -5f), new Vector2(560f, 54f), "wss://ar-shooter-relay.onrender.com", uiFont);
+            InputField codeInput = CreateInputField("RoomCodeInput", overlay.transform, new Vector2(-135f, -78f), new Vector2(260f, 60f), "CODE", uiFont);
+            Button createBtn = CreateRoundButton("CreateRoomBtn", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(135f, -78f), new Vector2(240f, 60f), "CREATE TDM", new Color(0.2f, 0.44f, 0.85f), uiFont);
+            Button joinBtn = CreateRoundButton("JoinRoomBtn", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -155f), new Vector2(480f, 62f), "JOIN ROOM", new Color(0.26f, 0.32f, 0.44f), uiFont);
+            Text statusText = CreateUIText("LobbyStatus", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -230f), new Vector2(760f, 50f), "Select Weapon / Team and start Solo or PvP", 24, new Color(0.85f, 0.9f, 1f), uiFont);
+
+            lobby.ConfigureReferences(
+                cardGo, relayClient, matchCtrl, weaponCtrl,
+                soloBtn, createBtn, joinBtn,
+                weaponBtn, weaponBtn.GetComponentInChildren<Text>(),
+                teamBtn, teamBtn.GetComponentInChildren<Text>(),
+                codeInput, urlInput, statusText
+            );
+            return cardGo;
+        }
+
+        private static (GameObject root, Button resume, Button toLobby) BuildPauseOverlay(Transform canvasRoot, Font uiFont)
+        {
+            GameObject card = new GameObject("PauseOverlay");
+            card.transform.SetParent(canvasRoot, false);
+            Image bg = card.AddComponent<Image>();
+            bg.color = new Color(0.06f, 0.08f, 0.12f, 0.9f);
+            bg.rectTransform.sizeDelta = new Vector2(480f, 340f);
+
+            CreateUIText("PauseTitle", card.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 100f), new Vector2(400f, 60f), "PAUSED", 40, Color.white, uiFont);
+            Button resume = CreateRoundButton("ResumeBtn", card.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 10f), new Vector2(340f, 68f), "RESUME", new Color(0.18f, 0.58f, 0.36f), uiFont);
+            Button toLobby = CreateRoundButton("PauseLobbyBtn", card.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -75f), new Vector2(340f, 68f), "MAIN LOBBY", new Color(0.3f, 0.34f, 0.42f), uiFont);
+            return (card, resume, toLobby);
+        }
+
+        private static (GameObject root, Text title, Text stats, Button again, Button toLobby) BuildSummaryOverlay(Transform canvasRoot, Font uiFont)
+        {
+            GameObject card = new GameObject("SummaryOverlay");
+            card.transform.SetParent(canvasRoot, false);
+            Image bg = card.AddComponent<Image>();
+            bg.color = new Color(0.06f, 0.08f, 0.12f, 0.92f);
+            bg.rectTransform.sizeDelta = new Vector2(720f, 400f);
+
+            Text title = CreateUIText("SummaryTitle", card.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 125f), new Vector2(640f, 65f), "MATCH COMPLETE", 42, Color.white, uiFont);
+            Text stats = CreateUIText("SummaryStats", card.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 35f), new Vector2(660f, 60f), "KILLS: 0 | HEADSHOTS: 0 | ACCURACY: 0%", 26, new Color(0.9f, 0.95f, 1f), uiFont);
+            Button again = CreateRoundButton("PlayAgainBtn", card.transform, new Vector2(0.5f, 0.5f), new Vector2(-140f, -85f), new Vector2(250f, 70f), "PLAY AGAIN", new Color(0.18f, 0.58f, 0.36f), uiFont);
+            Button toLobby = CreateRoundButton("SummaryLobbyBtn", card.transform, new Vector2(0.5f, 0.5f), new Vector2(140f, -85f), new Vector2(250f, 70f), "LOBBY", new Color(0.3f, 0.34f, 0.42f), uiFont);
+            return (card, title, stats, again, toLobby);
         }
 
         private static InputField CreateInputField(string name, Transform parent, Vector2 anchoredPos, Vector2 size, string defaultText, Font uiFont)
@@ -559,7 +620,7 @@ namespace ARShooter.Editor
             rt.anchoredPosition = pos;
             rt.sizeDelta = size;
 
-            int fontSize = label.Length > 8 ? 22 : 28;
+            int fontSize = label.Length > 10 ? 20 : 26;
             CreateUIText("Label", go.transform, new Vector2(0.5f, 0.5f), Vector2.zero, size - new Vector2(12f, 8f), label, fontSize, Color.white, uiFont);
             return btn;
         }

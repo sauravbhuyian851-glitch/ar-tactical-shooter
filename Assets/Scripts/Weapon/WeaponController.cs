@@ -1,14 +1,22 @@
 using System;
 using System.Collections;
 using UnityEngine;
+using ARShooter.Audio;
 using ARShooter.Core;
 using ARShooter.Targets;
 using ARShooter.Vision;
 
 namespace ARShooter.Weapon
 {
+    public enum WeaponType
+    {
+        TacticalRifle = 0,
+        HeavySMG = 1
+    }
+
     /// <summary>
-    /// Controls 3D rifle viewmodel, hip-fire/ADS transitions, recoil, ammo, reload, tracers, and hit raycasting.
+    /// Controls 3D weapon viewmodel, hip-fire/ADS transitions, subtle sway, recoil,
+    /// weapon presets (Rifle / SMG), ammo, reload, tracers, and hit evaluation.
     /// </summary>
     public class WeaponController : MonoBehaviour
     {
@@ -20,27 +28,33 @@ namespace ARShooter.Weapon
         [SerializeField] private OpponentVisionDetector visionDetector;
 
         [Header("Viewmodel Poses (Local to Camera)")]
-        [SerializeField] private Vector3 hipFireLocalPos = new Vector3(0.18f, -0.18f, 0.42f);
-        [SerializeField] private Vector3 adsLocalPos = new Vector3(0f, -0.095f, 0.34f);
-        [SerializeField] private Vector3 reloadTiltEuler = new Vector3(-25f, 15f, 20f);
-        [SerializeField] private float adsSpeed = 12f;
+        [SerializeField] private Vector3 hipFireLocalPos = new Vector3(0.16f, -0.17f, 0.40f);
+        [SerializeField] private Vector3 adsLocalPos = new Vector3(0f, -0.072f, 0.30f);
+        [SerializeField] private Vector3 reloadTiltEuler = new Vector3(-28f, 18f, 22f);
+        [SerializeField] private float adsSpeed = 14f;
 
         [Header("Weapon Stats")]
         [SerializeField] private int magazineSize = 20;
         [SerializeField] private float fireInterval = 0.14f;
-        [SerializeField] private float reloadDuration = 1.4f;
+        [SerializeField] private float reloadDuration = 1.35f;
         [SerializeField] private float maxRange = 60f;
-        [SerializeField] private float recoilKickZ = -0.035f;
-        [SerializeField] private float recoilKickPitch = -2.2f;
+        [SerializeField] private float recoilKickZ = -0.038f;
+        [SerializeField] private float recoilKickPitch = -2.4f;
+        [SerializeField] private float damageMultiplier = 1f;
 
         public int CurrentAmmo { get; private set; }
         public int MagazineSize => magazineSize;
         public bool IsADS { get; private set; }
         public bool IsReloading { get; private set; }
+        public WeaponType ActiveWeaponType { get; private set; } = WeaponType.TacticalRifle;
+        public int ShotsFired { get; private set; }
+        public int ShotsHit { get; private set; }
 
         public event Action<int, int> OnAmmoChanged;
         public event Action<bool> OnReloadStateChanged;
-        public event Action<int, Vector3, bool> OnTargetHit; // damage, worldPos, isCritical
+        public event Action<bool> OnADSChanged;
+        public event Action<int, Vector3, bool> OnTargetHit;
+        public event Action OnWeaponFired;
         public event Action OnTargetUnclear;
 
         private bool _isFiringHeld;
@@ -51,9 +65,7 @@ namespace ARShooter.Weapon
         private void Start()
         {
             if (arCamera == null) arCamera = Camera.main;
-            CurrentAmmo = magazineSize;
-            OnAmmoChanged?.Invoke(CurrentAmmo, magazineSize);
-
+            SelectWeapon(ActiveWeaponType);
             if (muzzleFlashObj != null) muzzleFlashObj.SetActive(false);
         }
 
@@ -81,6 +93,45 @@ namespace ARShooter.Weapon
             if (vision != null) visionDetector = vision;
         }
 
+        public void SelectWeapon(WeaponType type)
+        {
+            ActiveWeaponType = type;
+            IsReloading = false;
+
+            if (type == WeaponType.HeavySMG)
+            {
+                magazineSize = 30;
+                fireInterval = 0.085f;
+                reloadDuration = 1.15f;
+                recoilKickZ = -0.024f;
+                recoilKickPitch = -1.5f;
+                damageMultiplier = 0.65f;
+            }
+            else
+            {
+                magazineSize = 20;
+                fireInterval = 0.14f;
+                reloadDuration = 1.35f;
+                recoilKickZ = -0.038f;
+                recoilKickPitch = -2.4f;
+                damageMultiplier = 1f;
+            }
+
+            CurrentAmmo = magazineSize;
+            OnAmmoChanged?.Invoke(CurrentAmmo, magazineSize);
+        }
+
+        public void ResetMatchStats()
+        {
+            ShotsFired = 0;
+            ShotsHit = 0;
+            CurrentAmmo = magazineSize;
+            IsReloading = false;
+            IsADS = false;
+            OnADSChanged?.Invoke(false);
+            OnAmmoChanged?.Invoke(CurrentAmmo, magazineSize);
+        }
+
         public void SetFireHeld(bool held)
         {
             _isFiringHeld = held;
@@ -93,11 +144,7 @@ namespace ARShooter.Weapon
         public void ToggleADS()
         {
             IsADS = !IsADS;
-        }
-
-        public void SetADS(bool active)
-        {
-            IsADS = active;
+            OnADSChanged?.Invoke(IsADS);
         }
 
         public void StartReload()
@@ -116,7 +163,10 @@ namespace ARShooter.Weapon
 
             _nextFireTime = Time.time + fireInterval;
             CurrentAmmo--;
+            ShotsFired++;
             OnAmmoChanged?.Invoke(CurrentAmmo, magazineSize);
+            OnWeaponFired?.Invoke();
+            ProceduralSFX.Instance?.PlayShot();
 
             _currentRecoilZ = recoilKickZ;
             _currentRecoilPitch = recoilKickPitch;
@@ -144,7 +194,10 @@ namespace ARShooter.Weapon
                 TargetHitbox hitbox = hit.collider.GetComponent<TargetHitbox>();
                 if (hitbox != null)
                 {
-                    int dmg = hitbox.ApplyHit();
+                    int dmg = Mathf.Max(1, Mathf.RoundToInt(hitbox.ApplyHit(damageMultiplier)));
+                    ShotsHit++;
+                    if (hitbox.IsCriticalZone) GameManager.Instance?.RegisterHeadshot();
+                    ProceduralSFX.Instance?.PlayHit(hitbox.IsCriticalZone);
                     OnTargetHit?.Invoke(dmg, hit.point, hitbox.IsCriticalZone);
                 }
             }
@@ -157,8 +210,13 @@ namespace ARShooter.Weapon
                 }
                 else if (visionDmg > 0)
                 {
+                    int scaledDmg = Mathf.Max(1, Mathf.RoundToInt(visionDmg * damageMultiplier));
+                    bool crit = visionResult == VisionHitResult.Headshot;
+                    ShotsHit++;
+                    if (crit) GameManager.Instance?.RegisterHeadshot();
+                    ProceduralSFX.Instance?.PlayHit(crit);
                     Vector3 popupWorld = centerRay.origin + centerRay.direction * 3.0f;
-                    OnTargetHit?.Invoke(visionDmg, popupWorld, visionResult == VisionHitResult.Headshot);
+                    OnTargetHit?.Invoke(scaledDmg, popupWorld, crit);
                 }
             }
 
@@ -183,7 +241,9 @@ namespace ARShooter.Weapon
         {
             IsReloading = true;
             IsADS = false;
+            OnADSChanged?.Invoke(false);
             OnReloadStateChanged?.Invoke(true);
+            ProceduralSFX.Instance?.PlayReload();
 
             yield return new WaitForSeconds(reloadDuration);
 
@@ -200,7 +260,14 @@ namespace ARShooter.Weapon
             _currentRecoilZ = Mathf.Lerp(_currentRecoilZ, 0f, Time.deltaTime * 18f);
             _currentRecoilPitch = Mathf.Lerp(_currentRecoilPitch, 0f, Time.deltaTime * 18f);
 
-            Vector3 targetPos = IsADS ? adsLocalPos : hipFireLocalPos;
+            float swayAmp = IsADS ? 0.0012f : 0.0045f;
+            Vector3 idleSway = new Vector3(
+                Mathf.Sin(Time.time * 1.4f) * swayAmp,
+                Mathf.Cos(Time.time * 2.1f) * swayAmp,
+                0f
+            );
+
+            Vector3 targetPos = (IsADS ? adsLocalPos : hipFireLocalPos) + idleSway;
             targetPos.z += _currentRecoilZ;
 
             Quaternion targetRot = IsReloading
@@ -211,9 +278,6 @@ namespace ARShooter.Weapon
             weaponRoot.localRotation = Quaternion.Slerp(weaponRoot.localRotation, targetRot, Time.deltaTime * adsSpeed);
         }
 
-        /// <summary>
-        /// Hook for Phase 2 computer-vision pipeline when silhouette/identity is obstructed.
-        /// </summary>
         public void NotifyTargetUnclear()
         {
             OnTargetUnclear?.Invoke();

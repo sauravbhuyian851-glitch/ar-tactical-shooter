@@ -13,13 +13,15 @@ namespace ARShooter.Networking
     {
         public string type;     // "create", "join", "joined", "peer_joined", "hit", "respawn", "error"
         public string room;
+        public string team;     // "RED" or "BLUE"
         public int damage;
         public bool headshot;
+        public int peerCount;
         public string message;
     }
 
     /// <summary>
-    /// Lightweight cross-platform WebSocket client for 1v1 room-code PvP over mobile data.
+    /// Cross-platform WebSocket client supporting 1v1 and 2v2+ Team Deathmatch via room codes.
     /// </summary>
     public class PvPRelayClient : MonoBehaviour
     {
@@ -31,11 +33,12 @@ namespace ARShooter.Networking
 
         public bool IsConnected => _ws != null && _ws.State == WebSocketState.Open;
         public string CurrentRoomCode { get; private set; }
+        public string LocalTeam { get; private set; } = "RED";
 
         public event Action<string> OnRoomCreated;
         public event Action<string> OnRoomJoined;
-        public event Action OnPeerJoined;
-        public event Action<int, bool> OnHitReceived;
+        public event Action<int> OnPeerJoined;
+        public event Action<int, bool, string> OnHitReceived;
         public event Action OnPeerRespawned;
         public event Action<string> OnError;
 
@@ -47,11 +50,16 @@ namespace ARShooter.Networking
             }
         }
 
+        public void SetTeam(string team)
+        {
+            LocalTeam = string.IsNullOrEmpty(team) ? "RED" : team.ToUpperInvariant();
+        }
+
         public async void CreateRoom(string relayUrl = null)
         {
             string code = GenerateRoomCode();
             await ConnectAndSend(string.IsNullOrEmpty(relayUrl) ? defaultRelayUrl : relayUrl,
-                new RelayMessage { type = "create", room = code });
+                new RelayMessage { type = "create", room = code, team = LocalTeam });
         }
 
         public async void JoinRoom(string roomCode, string relayUrl = null)
@@ -62,7 +70,7 @@ namespace ARShooter.Networking
                 return;
             }
             await ConnectAndSend(string.IsNullOrEmpty(relayUrl) ? defaultRelayUrl : relayUrl,
-                new RelayMessage { type = "join", room = roomCode.Trim().ToUpperInvariant() });
+                new RelayMessage { type = "join", room = roomCode.Trim().ToUpperInvariant(), team = LocalTeam });
         }
 
         public async void SendHit(int damage, bool isHeadshot)
@@ -72,6 +80,7 @@ namespace ARShooter.Networking
             {
                 type = "hit",
                 room = CurrentRoomCode,
+                team = LocalTeam,
                 damage = damage,
                 headshot = isHeadshot
             });
@@ -80,7 +89,7 @@ namespace ARShooter.Networking
         public async void SendRespawn()
         {
             if (!IsConnected || string.IsNullOrEmpty(CurrentRoomCode)) return;
-            await SendJson(new RelayMessage { type = "respawn", room = CurrentRoomCode });
+            await SendJson(new RelayMessage { type = "respawn", room = CurrentRoomCode, team = LocalTeam });
         }
 
         private async Task ConnectAndSend(string url, RelayMessage initialMsg)
@@ -146,10 +155,10 @@ namespace ARShooter.Networking
                     OnRoomJoined?.Invoke(msg.room);
                     break;
                 case "peer_joined":
-                    OnPeerJoined?.Invoke();
+                    OnPeerJoined?.Invoke(msg.peerCount);
                     break;
                 case "hit":
-                    OnHitReceived?.Invoke(msg.damage, msg.headshot);
+                    OnHitReceived?.Invoke(msg.damage, msg.headshot, msg.team);
                     break;
                 case "respawn":
                     OnPeerRespawned?.Invoke();

@@ -4,29 +4,43 @@ using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.EventSystems;
 using ARShooter.Core;
+using ARShooter.Networking;
 using ARShooter.Vision;
 using ARShooter.Weapon;
 
 namespace ARShooter.UI
 {
     /// <summary>
-    /// Manages the tactical AR HUD using built-in Unity UI Text so labels always render cleanly
-    /// in headless builds without external TMP font dependencies.
+    /// Tactical AR HUD with segmented bars, dynamic crosshair bloom, ADS hiding,
+    /// floating damage popups, pause menu, and end-of-match summary.
     /// </summary>
     public class ARShooterHUD : MonoBehaviour
     {
         [Header("References")]
         [SerializeField] private WeaponController weapon;
+        [SerializeField] private PvPMatchController matchController;
         [SerializeField] private Text timerText;
         [SerializeField] private Text eliminationsText;
         [SerializeField] private Text healthText;
         [SerializeField] private Text ammoText;
         [SerializeField] private Text reloadPromptText;
         [SerializeField] private Text unclearTargetText;
+        [SerializeField] private Text crosshairText;
         [SerializeField] private Image hitMarkerImage;
         [SerializeField] private Image damageVignetteImage;
         [SerializeField] private Transform damagePopupContainer;
         [SerializeField] private Font popupFont;
+
+        [Header("Overlays")]
+        [SerializeField] private GameObject lobbyOverlay;
+        [SerializeField] private GameObject pauseOverlay;
+        [SerializeField] private Button resumeButton;
+        [SerializeField] private Button pauseLobbyButton;
+        [SerializeField] private GameObject summaryOverlay;
+        [SerializeField] private Text summaryTitleText;
+        [SerializeField] private Text summaryStatsText;
+        [SerializeField] private Button playAgainButton;
+        [SerializeField] private Button summaryLobbyButton;
 
         [Header("Segmented Bars")]
         [SerializeField] private List<Image> healthSegments = new List<Image>();
@@ -44,12 +58,69 @@ namespace ARShooter.UI
         private Coroutine _hitMarkerRoutine;
         private Coroutine _vignetteRoutine;
         private Coroutine _unclearRoutine;
+        private float _crosshairScale = 1f;
 
         private void Start()
         {
             if (popupFont == null) popupFont = LoadDefaultFont();
+            ApplyCircularButtonSprites();
             BindEvents();
             HideTransientElements();
+        }
+
+        private void ApplyCircularButtonSprites()
+        {
+            Sprite circle = CreateCircleSprite();
+            SetBtnSprite(pauseButton, circle);
+            SetBtnSprite(adsButton, circle);
+            SetBtnSprite(reloadButton, circle);
+            if (fireButtonTrigger != null)
+            {
+                Image fireImg = fireButtonTrigger.GetComponent<Image>();
+                if (fireImg != null) fireImg.sprite = circle;
+            }
+        }
+
+        private static void SetBtnSprite(Button btn, Sprite sprite)
+        {
+            if (btn != null && btn.image != null) btn.image.sprite = sprite;
+        }
+
+        private static Sprite CreateCircleSprite()
+        {
+            const int size = 128;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            float r = size * 0.5f;
+            float rInner = r - 4f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = x - r + 0.5f;
+                    float dy = y - r + 0.5f;
+                    float dist = Mathf.Sqrt(dx * dx + dy * dy);
+                    if (dist <= r)
+                    {
+                        float alpha = dist > rInner ? 0.95f : 0.78f;
+                        tex.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
+                    }
+                    else
+                    {
+                        tex.SetPixel(x, y, Color.clear);
+                    }
+                }
+            }
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
+        }
+
+        private void Update()
+        {
+            if (crosshairText != null && crosshairText.gameObject.activeSelf)
+            {
+                _crosshairScale = Mathf.Lerp(_crosshairScale, 1f, Time.deltaTime * 12f);
+                crosshairText.rectTransform.localScale = Vector3.one * _crosshairScale;
+            }
         }
 
         public static Font LoadDefaultFont()
@@ -62,12 +133,14 @@ namespace ARShooter.UI
 
         public void ConfigureReferences(
             WeaponController weaponCtrl,
+            PvPMatchController matchCtrl,
             Text timer,
             Text elims,
             Text hp,
             Text ammo,
             Text reloadPrompt,
             Text unclearPrompt,
+            Text crosshair,
             Image hitMarker,
             Image vignette,
             Transform popupParent,
@@ -77,18 +150,29 @@ namespace ARShooter.UI
             Button adsBtn,
             Button reloadBtn,
             EventTrigger fireTrigger,
-            Button calibrateBtn = null,
-            Image swatch = null,
-            OpponentVisionDetector vision = null,
-            Font uiFont = null)
+            Button calibrateBtn,
+            Image swatch,
+            OpponentVisionDetector vision,
+            Font uiFont,
+            GameObject lobbyObj,
+            GameObject pauseObj,
+            Button resumeBtn,
+            Button pauseLobbyBtn,
+            GameObject summaryObj,
+            Text summaryTitle,
+            Text summaryStats,
+            Button playAgainBtn,
+            Button summaryLobbyBtn)
         {
             weapon = weaponCtrl;
+            matchController = matchCtrl;
             timerText = timer;
             eliminationsText = elims;
             healthText = hp;
             ammoText = ammo;
             reloadPromptText = reloadPrompt;
             unclearTargetText = unclearPrompt;
+            crosshairText = crosshair;
             hitMarkerImage = hitMarker;
             damageVignetteImage = vignette;
             damagePopupContainer = popupParent;
@@ -102,6 +186,15 @@ namespace ARShooter.UI
             calibrateColorSwatch = swatch;
             visionDetector = vision;
             popupFont = uiFont;
+            lobbyOverlay = lobbyObj;
+            pauseOverlay = pauseObj;
+            resumeButton = resumeBtn;
+            pauseLobbyButton = pauseLobbyBtn;
+            summaryOverlay = summaryObj;
+            summaryTitleText = summaryTitle;
+            summaryStatsText = summaryStats;
+            playAgainButton = playAgainBtn;
+            summaryLobbyButton = summaryLobbyBtn;
         }
 
         private void BindEvents()
@@ -112,6 +205,9 @@ namespace ARShooter.UI
                 GameManager.Instance.OnTimerUpdated += UpdateTimer;
                 GameManager.Instance.OnEliminationScored += UpdateEliminations;
                 GameManager.Instance.OnPlayerDamaged += FlashDamageVignette;
+                GameManager.Instance.OnPauseChanged += HandlePauseChanged;
+                GameManager.Instance.OnPlayerEliminated += () => ShowSummary("ELIMINATED");
+                GameManager.Instance.OnMatchEnded += () => ShowSummary("MATCH COMPLETE");
             }
 
             if (weapon != null)
@@ -119,11 +215,37 @@ namespace ARShooter.UI
                 weapon.OnAmmoChanged += UpdateAmmo;
                 weapon.OnTargetHit += HandleTargetHit;
                 weapon.OnTargetUnclear += ShowUnclearTargetWarning;
+                weapon.OnADSChanged += HandleADSChanged;
+                weapon.OnWeaponFired += () => _crosshairScale = 1.45f;
             }
 
             if (pauseButton != null && GameManager.Instance != null)
             {
                 pauseButton.onClick.AddListener(() => GameManager.Instance.TogglePause());
+            }
+
+            if (resumeButton != null && GameManager.Instance != null)
+            {
+                resumeButton.onClick.AddListener(() => GameManager.Instance.SetPaused(false));
+            }
+
+            if (pauseLobbyButton != null)
+            {
+                pauseLobbyButton.onClick.AddListener(ReturnToLobby);
+            }
+
+            if (playAgainButton != null)
+            {
+                playAgainButton.onClick.AddListener(() =>
+                {
+                    if (summaryOverlay != null) summaryOverlay.SetActive(false);
+                    matchController?.RestartCurrentMode();
+                });
+            }
+
+            if (summaryLobbyButton != null)
+            {
+                summaryLobbyButton.onClick.AddListener(ReturnToLobby);
             }
 
             if (adsButton != null && weapon != null)
@@ -160,11 +282,49 @@ namespace ARShooter.UI
             }
         }
 
+        private void ReturnToLobby()
+        {
+            if (pauseOverlay != null) pauseOverlay.SetActive(false);
+            if (summaryOverlay != null) summaryOverlay.SetActive(false);
+            GameManager.Instance?.StopToLobby();
+            if (lobbyOverlay != null) lobbyOverlay.SetActive(true);
+        }
+
+        private void HandlePauseChanged(bool paused)
+        {
+            if (pauseOverlay != null) pauseOverlay.SetActive(paused);
+        }
+
+        private void HandleADSChanged(bool isADS)
+        {
+            if (crosshairText != null) crosshairText.gameObject.SetActive(!isADS);
+        }
+
+        private void ShowSummary(string title)
+        {
+            if (summaryOverlay == null) return;
+            summaryOverlay.SetActive(true);
+            if (summaryTitleText != null) summaryTitleText.text = title;
+
+            int kills = GameManager.Instance != null ? GameManager.Instance.Eliminations : 0;
+            int heads = GameManager.Instance != null ? GameManager.Instance.Headshots : 0;
+            int fired = weapon != null ? weapon.ShotsFired : 0;
+            int hit = weapon != null ? weapon.ShotsHit : 0;
+            int acc = fired > 0 ? Mathf.RoundToInt((float)hit / fired * 100f) : 0;
+
+            if (summaryStatsText != null)
+            {
+                summaryStatsText.text = $"KILLS: {kills}   |   HEADSHOTS: {heads}   |   ACCURACY: {acc}%";
+            }
+        }
+
         private void HideTransientElements()
         {
             if (reloadPromptText != null) reloadPromptText.gameObject.SetActive(false);
             if (unclearTargetText != null) unclearTargetText.gameObject.SetActive(false);
             if (hitMarkerImage != null) hitMarkerImage.gameObject.SetActive(false);
+            if (pauseOverlay != null) pauseOverlay.SetActive(false);
+            if (summaryOverlay != null) summaryOverlay.SetActive(false);
             if (damageVignetteImage != null)
             {
                 Color c = damageVignetteImage.color;

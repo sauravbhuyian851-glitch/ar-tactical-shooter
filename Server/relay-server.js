@@ -12,6 +12,7 @@ function send(ws, payload) {
 
 wss.on('connection', (ws) => {
   ws.roomCode = null;
+  ws.team = 'RED';
 
   ws.on('message', (raw) => {
     let msg;
@@ -21,12 +22,14 @@ wss.on('connection', (ws) => {
       return send(ws, { type: 'error', message: 'Invalid JSON' });
     }
 
+    if (msg.team) ws.team = String(msg.team).toUpperCase();
+
     if (msg.type === 'create' && msg.room) {
       const code = msg.room.toUpperCase();
       if (!rooms.has(code)) rooms.set(code, new Set());
       rooms.get(code).add(ws);
       ws.roomCode = code;
-      return send(ws, { type: 'created', room: code });
+      return send(ws, { type: 'created', room: code, peerCount: rooms.get(code).size });
     }
 
     if (msg.type === 'join' && msg.room) {
@@ -37,9 +40,9 @@ wss.on('connection', (ws) => {
       }
       room.add(ws);
       ws.roomCode = code;
-      send(ws, { type: 'joined', room: code });
+      send(ws, { type: 'joined', room: code, peerCount: room.size });
       for (const peer of room) {
-        if (peer !== ws) send(peer, { type: 'peer_joined', room: code });
+        if (peer !== ws) send(peer, { type: 'peer_joined', room: code, peerCount: room.size });
       }
       return;
     }

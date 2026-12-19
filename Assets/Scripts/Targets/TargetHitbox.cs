@@ -20,13 +20,14 @@ namespace ARShooter.Targets
             isCriticalZone = critical;
         }
 
-        public int ApplyHit()
+        public int ApplyHit(float multiplier = 1f)
         {
+            int finalDamage = Mathf.Max(1, Mathf.RoundToInt(damageValue * multiplier));
             if (owner != null)
             {
-                owner.TakeDamage(damageValue);
+                owner.TakeDamage(finalDamage);
             }
-            return damageValue;
+            return finalDamage;
         }
     }
 }
