@@ -3,31 +3,38 @@ using UnityEngine;
 namespace ARShooter.Targets
 {
     /// <summary>
-    /// Collider-level hitbox for virtual AR targets (supports critical/head vs body damage).
+    /// Collider-level hitbox for virtual AR drones and bosses (Eye weakpoint vs Body/Wings).
     /// </summary>
     public class TargetHitbox : MonoBehaviour
     {
         [SerializeField] private TargetDrone owner;
-        [SerializeField] private int damageValue = 90;
         [SerializeField] private bool isCriticalZone;
 
         public bool IsCriticalZone => isCriticalZone;
 
-        public void Configure(TargetDrone drone, int damage, bool critical)
+        public void Configure(TargetDrone drone, bool critical)
         {
             owner = drone;
-            damageValue = damage;
             isCriticalZone = critical;
         }
 
-        public int ApplyHit(float multiplier = 1f)
+        public void ApplyDirectDamage(int dmg, bool stun, bool rocketSplash, bool shrapnelOnKill)
         {
-            int finalDamage = Mathf.Max(1, Mathf.RoundToInt(damageValue * multiplier));
-            if (owner != null)
+            if (owner == null) return;
+
+            if (rocketSplash)
             {
-                owner.TakeDamage(finalDamage);
+                TargetDrone[] all = FindObjectsOfType<TargetDrone>();
+                foreach (var d in all)
+                {
+                    if (d != owner && Vector3.Distance(d.transform.position, owner.transform.position) <= 3.5f)
+                    {
+                        d.TakeDamage(Mathf.RoundToInt(dmg * 0.6f), false);
+                    }
+                }
             }
-            return finalDamage;
+
+            owner.TakeDamage(dmg, stun, shrapnelOnKill);
         }
     }
 }

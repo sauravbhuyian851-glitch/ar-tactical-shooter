@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using ARShooter.Core;
 using ARShooter.Targets;
@@ -6,42 +7,42 @@ using ARShooter.Weapon;
 namespace ARShooter.Networking
 {
     /// <summary>
-    /// Bridges WeaponController, GameManager, DroneSpawner, and PvPRelayClient
-    /// for Solo Practice, 1v1 PvP, and Team Deathmatch.
+    /// Coordinates Solo, Practice, Squad Free-For-All, and 3v3 Teams + Armory Rules (Even Footing).
     /// </summary>
     public class PvPMatchController : MonoBehaviour
     {
         [SerializeField] private PvPRelayClient relayClient;
         [SerializeField] private WeaponController weapon;
+        [SerializeField] private ThrowableSystem throwables;
         [SerializeField] private DroneSpawner droneSpawner;
 
         public bool IsPvPMode { get; private set; }
+        public bool EvenFooting { get; set; }
+        public string LastAttackerCallsign { get; private set; } = "OPPONENT";
 
-        public void SetReferences(PvPRelayClient relay, WeaponController weaponCtrl, DroneSpawner spawner)
+        public event Action<string> OnTaggedByCard;
+
+        public void SetReferences(PvPRelayClient relay, WeaponController weaponCtrl, ThrowableSystem throwSys, DroneSpawner spawner)
         {
             relayClient = relay;
             weapon = weaponCtrl;
+            throwables = throwSys;
             droneSpawner = spawner;
         }
 
         private void Start()
         {
-            if (weapon != null)
-            {
-                weapon.OnTargetHit += HandleLocalHit;
-            }
-
-            if (relayClient != null)
-            {
-                relayClient.OnHitReceived += HandleRemoteHit;
-            }
+            if (weapon != null) weapon.OnTargetHit += HandleLocalHit;
+            if (throwables != null) throwables.OnFragThrownPvP += HandleFragPvP;
+            if (relayClient != null) relayClient.OnHitReceived += HandleRemoteHit;
         }
 
-        public void StartSoloPractice()
+        public void StartSoloOrPractice(MatchMode mode)
         {
             IsPvPMode = false;
-            weapon?.ResetMatchStats();
-            GameManager.Instance?.StartMatch();
+            weapon?.ResetMatchStats(false);
+            throwables?.ResetCharges();
+            GameManager.Instance?.StartMatch(mode);
             if (droneSpawner != null)
             {
                 droneSpawner.gameObject.SetActive(true);
@@ -49,42 +50,59 @@ namespace ARShooter.Networking
             }
         }
 
-        public void StartPvPMatch()
+        public void StartSquadMatch(MatchMode mode)
         {
             IsPvPMode = true;
             if (droneSpawner != null) droneSpawner.gameObject.SetActive(false);
-            weapon?.ResetMatchStats();
-            GameManager.Instance?.StartMatch();
+            weapon?.ResetMatchStats(EvenFooting);
+            throwables?.ResetCharges();
+            GameManager.Instance?.StartMatch(mode);
         }
 
         public void RestartCurrentMode()
         {
+            MatchMode mode = GameManager.Instance != null ? GameManager.Instance.ActiveMode : MatchMode.Solo;
             if (IsPvPMode)
             {
                 relayClient?.SendRespawn();
-                StartPvPMatch();
+                StartSquadMatch(mode);
             }
             else
             {
-                StartSoloPractice();
+                StartSoloOrPractice(mode);
             }
         }
 
         private void HandleLocalHit(int damage, Vector3 worldPos, bool isHeadshot)
         {
             if (!IsPvPMode || relayClient == null) return;
-            relayClient.SendHit(damage, isHeadshot);
+            string gunName = weapon?.ActiveGun?.displayName ?? "VIPER";
+            relayClient.SendHit(damage, isHeadshot, gunName);
         }
 
-        private void HandleRemoteHit(int damage, bool isHeadshot, string attackerTeam)
+        private void HandleFragPvP(int damage)
+        {
+            if (!IsPvPMode || relayClient == null) return;
+            relayClient.SendHit(damage, false, "FRAG GRENADE");
+        }
+
+        private void HandleRemoteHit(int damage, bool isHeadshot, string attackerTeam, string attackerName, string gunName)
         {
             if (!IsPvPMode || GameManager.Instance == null || relayClient == null) return;
-            // Ignore friendly fire in Team Deathmatch when both players share a team
-            if (!string.IsNullOrEmpty(attackerTeam) && attackerTeam == relayClient.LocalTeam)
+
+            if (GameManager.Instance.ActiveMode == MatchMode.Teams && attackerTeam == relayClient.LocalTeam)
             {
                 return;
             }
+
+            LastAttackerCallsign = string.IsNullOrEmpty(attackerName) ? "OPPONENT" : attackerName;
             GameManager.Instance.ApplyDamage(damage);
+
+            if (GameManager.Instance.CurrentHealth == 0)
+            {
+                OnTaggedByCard?.Invoke(LastAttackerCallsign);
+                GameManager.Instance.PostFeed($"TAGGED BY {LastAttackerCallsign} · {gunName}");
+            }
         }
     }
 }

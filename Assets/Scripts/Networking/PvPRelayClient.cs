@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
+using ARShooter.Core;
 
 namespace ARShooter.Networking
 {
@@ -13,7 +14,9 @@ namespace ARShooter.Networking
     {
         public string type;     // "create", "join", "joined", "peer_joined", "hit", "respawn", "error"
         public string room;
-        public string team;     // "RED" or "BLUE"
+        public string team;     // "FFA", "RED", or "BLUE"
+        public string sender;
+        public string gunName;
         public int damage;
         public bool headshot;
         public int peerCount;
@@ -21,7 +24,7 @@ namespace ARShooter.Networking
     }
 
     /// <summary>
-    /// Cross-platform WebSocket client supporting 1v1 and 2v2+ Team Deathmatch via room codes.
+    /// Cross-platform WebSocket client supporting FFA (up to 4) and 3v3 Team Elimination (up to 6).
     /// </summary>
     public class PvPRelayClient : MonoBehaviour
     {
@@ -38,7 +41,7 @@ namespace ARShooter.Networking
         public event Action<string> OnRoomCreated;
         public event Action<string> OnRoomJoined;
         public event Action<int> OnPeerJoined;
-        public event Action<int, bool, string> OnHitReceived;
+        public event Action<int, bool, string, string, string> OnHitReceived; // dmg, headshot, team, sender, gun
         public event Action OnPeerRespawned;
         public event Action<string> OnError;
 
@@ -66,21 +69,24 @@ namespace ARShooter.Networking
         {
             if (string.IsNullOrWhiteSpace(roomCode))
             {
-                OnError?.Invoke("Enter a valid room code.");
+                OnError?.Invoke("Enter a 4-letter squad code.");
                 return;
             }
             await ConnectAndSend(string.IsNullOrEmpty(relayUrl) ? defaultRelayUrl : relayUrl,
                 new RelayMessage { type = "join", room = roomCode.Trim().ToUpperInvariant(), team = LocalTeam });
         }
 
-        public async void SendHit(int damage, bool isHeadshot)
+        public async void SendHit(int damage, bool isHeadshot, string gunName)
         {
             if (!IsConnected || string.IsNullOrEmpty(CurrentRoomCode)) return;
+            string callsign = GameSettings.Instance != null ? GameSettings.Instance.PlayerCallsign : "OPERATOR";
             await SendJson(new RelayMessage
             {
                 type = "hit",
                 room = CurrentRoomCode,
                 team = LocalTeam,
+                sender = callsign,
+                gunName = gunName,
                 damage = damage,
                 headshot = isHeadshot
             });
@@ -158,7 +164,7 @@ namespace ARShooter.Networking
                     OnPeerJoined?.Invoke(msg.peerCount);
                     break;
                 case "hit":
-                    OnHitReceived?.Invoke(msg.damage, msg.headshot, msg.team);
+                    OnHitReceived?.Invoke(msg.damage, msg.headshot, msg.team, msg.sender, msg.gunName);
                     break;
                 case "respawn":
                     OnPeerRespawned?.Invoke();
@@ -179,7 +185,7 @@ namespace ARShooter.Networking
                     await _ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "Closing", CancellationToken.None);
                 }
             }
-            catch { /* ignore close errors */ }
+            catch { }
             finally
             {
                 _ws?.Dispose();

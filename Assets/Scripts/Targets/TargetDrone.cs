@@ -6,35 +6,90 @@ using ARShooter.Core;
 
 namespace ARShooter.Targets
 {
+    public enum DroneArchetype { Scout, Assault, Striker, Bulwark, Hunter, Boss }
+
     /// <summary>
-    /// Tactical virtual 3D AR drone that hovers, flashes white on hit,
-    /// fires occasional warning shots back at the player, and bursts on destruction.
+    /// Virtual 3D AR Drone supporting all 5 Light Wars archetypes + Bosses,
+    /// stun (SHOCK), shrapnel bursts, and L-Bucks coin drops.
     /// </summary>
     public class TargetDrone : MonoBehaviour
     {
-        [SerializeField] private int maxHealth = 200;
-        [SerializeField] private float hoverAmplitude = 0.16f;
-        [SerializeField] private float hoverSpeed = 2.1f;
-        [SerializeField] private float strafeAmplitude = 0.55f;
-        [SerializeField] private float strafeSpeed = 1.05f;
-        [SerializeField] private float attackInterval = 7.5f;
-        [SerializeField] private int attackDamage = 12;
+        public DroneArchetype Archetype { get; private set; }
+        public bool IsBoss => Archetype == DroneArchetype.Boss;
 
+        private int _maxHealth = 180;
         private int _currentHealth;
+        private float _hoverAmp = 0.16f;
+        private float _strafeAmp = 0.6f;
+        private float _strafeSpeed = 1.1f;
+        private float _attackInterval = 6.0f;
+        private int _attackDamage = 25;
+
         private Vector3 _anchorPos;
         private float _phaseOffset;
         private float _nextAttackTime;
+        private float _stunTimer;
         private Renderer[] _renderers;
         private Color[] _baseColors;
 
         public event Action<TargetDrone> OnDestroyed;
 
+        public void Initialize(DroneArchetype archetype, int wave)
+        {
+            Archetype = archetype;
+            float waveScale = 1f + (wave - 1) * 0.08f;
+
+            switch (archetype)
+            {
+                case DroneArchetype.Scout:
+                    _maxHealth = Mathf.RoundToInt(90 * waveScale);
+                    _strafeSpeed = 1.8f;
+                    _strafeAmp = 0.9f;
+                    _attackDamage = 18;
+                    _attackInterval = 5.5f;
+                    break;
+                case DroneArchetype.Assault:
+                    _maxHealth = Mathf.RoundToInt(150 * waveScale);
+                    _strafeSpeed = 1.2f;
+                    _attackDamage = 28;
+                    _attackInterval = 4.5f;
+                    break;
+                case DroneArchetype.Striker:
+                    _maxHealth = Mathf.RoundToInt(130 * waveScale);
+                    _strafeSpeed = 1.5f;
+                    _attackDamage = 40;
+                    _attackInterval = 4.0f;
+                    break;
+                case DroneArchetype.Bulwark:
+                    _maxHealth = Mathf.RoundToInt(320 * waveScale);
+                    _strafeSpeed = 0.65f;
+                    _attackDamage = 35;
+                    _attackInterval = 5.5f;
+                    break;
+                case DroneArchetype.Hunter:
+                    _maxHealth = Mathf.RoundToInt(190 * waveScale);
+                    _strafeSpeed = 1.65f;
+                    _strafeAmp = 1.1f;
+                    _attackDamage = 45;
+                    _attackInterval = 4.2f;
+                    break;
+                case DroneArchetype.Boss:
+                    _maxHealth = Mathf.RoundToInt(950 * waveScale);
+                    _strafeSpeed = 0.8f;
+                    _strafeAmp = 0.8f;
+                    _attackDamage = 65;
+                    _attackInterval = 3.8f;
+                    break;
+            }
+
+            _currentHealth = _maxHealth;
+        }
+
         private void Start()
         {
-            _currentHealth = maxHealth;
             _anchorPos = transform.position;
             _phaseOffset = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
-            _nextAttackTime = Time.time + UnityEngine.Random.Range(4.5f, attackInterval);
+            _nextAttackTime = Time.time + UnityEngine.Random.Range(3.2f, _attackInterval);
 
             _renderers = GetComponentsInChildren<Renderer>();
             _baseColors = new Color[_renderers.Length];
@@ -46,10 +101,16 @@ namespace ARShooter.Targets
 
         private void Update()
         {
+            if (_stunTimer > 0f)
+            {
+                _stunTimer -= Time.deltaTime;
+                return;
+            }
+
             float t = Time.time + _phaseOffset;
             Vector3 offset = new Vector3(
-                Mathf.Sin(t * strafeSpeed) * strafeAmplitude,
-                Mathf.Sin(t * hoverSpeed) * hoverAmplitude,
+                Mathf.Sin(t * _strafeSpeed) * _strafeAmp,
+                Mathf.Sin(t * 2.1f) * _hoverAmp,
                 Mathf.Cos(t * 0.7f) * 0.25f
             );
             transform.position = _anchorPos + offset;
@@ -68,15 +129,20 @@ namespace ARShooter.Targets
             {
                 if (Time.time >= _nextAttackTime)
                 {
-                    _nextAttackTime = Time.time + attackInterval;
-                    GameManager.Instance.ApplyDamage(attackDamage);
+                    _nextAttackTime = Time.time + _attackInterval;
+                    if (!GameManager.Instance.ActiveMode.Equals(MatchMode.Practice))
+                    {
+                        GameManager.Instance.ApplyDamage(_attackDamage);
+                    }
                 }
             }
         }
 
-        public void TakeDamage(int amount)
+        public void TakeDamage(int amount, bool stun = false, bool shrapnelOnKill = false)
         {
             if (_currentHealth <= 0) return;
+
+            if (stun) _stunTimer = 1.4f;
 
             _currentHealth = Mathf.Max(0, _currentHealth - amount);
             StopCoroutine(nameof(FlashHitRoutine));
@@ -86,6 +152,20 @@ namespace ARShooter.Targets
             {
                 ProceduralSFX.Instance?.PlayExplosion();
                 SpawnDestroyBurst();
+                SpawnCoinDrop();
+
+                if (shrapnelOnKill)
+                {
+                    TargetDrone[] others = FindObjectsOfType<TargetDrone>();
+                    foreach (var d in others)
+                    {
+                        if (d != this && Vector3.Distance(d.transform.position, transform.position) <= 3.5f)
+                        {
+                            d.TakeDamage(55, false, false);
+                        }
+                    }
+                }
+
                 GameManager.Instance?.RegisterElimination();
                 OnDestroyed?.Invoke(this);
                 Destroy(gameObject);
@@ -110,20 +190,36 @@ namespace ARShooter.Targets
 
         private void SpawnDestroyBurst()
         {
-            for (int i = 0; i < 6; i++)
+            int shards = IsBoss ? 12 : 6;
+            for (int i = 0; i < shards; i++)
             {
                 GameObject shard = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 Destroy(shard.GetComponent<Collider>());
                 shard.transform.position = transform.position;
-                shard.transform.localScale = Vector3.one * 0.07f;
+                shard.transform.localScale = Vector3.one * (IsBoss ? 0.11f : 0.07f);
                 shard.GetComponent<Renderer>().material = new Material(Shader.Find("Universal Render Pipeline/Unlit"))
                 {
                     color = i % 2 == 0 ? new Color(1f, 0.5f, 0.1f) : new Color(1f, 0.85f, 0.2f)
                 };
                 Rigidbody rb = shard.AddComponent<Rigidbody>();
-                rb.AddForce(UnityEngine.Random.onUnitSphere * 3.5f, ForceMode.Impulse);
-                Destroy(shard, 0.65f);
+                rb.AddForce(UnityEngine.Random.onUnitSphere * 3.8f, ForceMode.Impulse);
+                Destroy(shard, 0.7f);
             }
+        }
+
+        private void SpawnCoinDrop()
+        {
+            GameObject coin = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            Destroy(coin.GetComponent<Collider>());
+            coin.transform.position = transform.position;
+            coin.transform.localScale = new Vector3(0.18f, 0.03f, 0.18f);
+            coin.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+            coin.GetComponent<Renderer>().material = new Material(Shader.Find("Universal Render Pipeline/Unlit"))
+            {
+                color = new Color(1f, 0.82f, 0.12f)
+            };
+            ProgressionManager.Instance?.AddLBucks(IsBoss ? 35 : 5);
+            Destroy(coin, 1.2f);
         }
     }
 }

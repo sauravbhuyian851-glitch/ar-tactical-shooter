@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using UnityEngine;
+using ARShooter.AR;
 using ARShooter.Audio;
 using ARShooter.Core;
 using ARShooter.Targets;
@@ -8,24 +9,18 @@ using ARShooter.Vision;
 
 namespace ARShooter.Weapon
 {
-    public enum WeaponType
-    {
-        TacticalRifle = 0,
-        HeavySMG = 1
-    }
-
     /// <summary>
-    /// Controls 3D weapon viewmodel, hip-fire/ADS transitions, subtle sway, recoil,
-    /// weapon presets (Rifle / SMG), ammo, reload, tracers, and hit evaluation.
+    /// Controls 3D weapon stats from WeaponCatalog + Gunsmith loadout,
+    /// automatic reload, semi/auto/burst/shotgun/rocket firing, ADS zoom, and safety checks.
     /// </summary>
     public class WeaponController : MonoBehaviour
     {
         [Header("References")]
         [SerializeField] private Camera arCamera;
         [SerializeField] private Transform weaponRoot;
-        [SerializeField] private Transform muzzlePoint;
-        [SerializeField] private GameObject muzzleFlashObj;
+        [SerializeField] private WeaponModelBuilder modelBuilder;
         [SerializeField] private OpponentVisionDetector visionDetector;
+        [SerializeField] private SafetyMonitor safetyMonitor;
 
         [Header("Viewmodel Poses (Local to Camera)")]
         [SerializeField] private Vector3 hipFireLocalPos = new Vector3(0.16f, -0.17f, 0.40f);
@@ -33,22 +28,21 @@ namespace ARShooter.Weapon
         [SerializeField] private Vector3 reloadTiltEuler = new Vector3(-28f, 18f, 22f);
         [SerializeField] private float adsSpeed = 14f;
 
-        [Header("Weapon Stats")]
-        [SerializeField] private int magazineSize = 20;
-        [SerializeField] private float fireInterval = 0.14f;
-        [SerializeField] private float reloadDuration = 1.35f;
-        [SerializeField] private float maxRange = 60f;
-        [SerializeField] private float recoilKickZ = -0.038f;
-        [SerializeField] private float recoilKickPitch = -2.4f;
-        [SerializeField] private float damageMultiplier = 1f;
-
+        public GunDefinition ActiveGun { get; private set; }
+        public GunLoadout ActiveLoadout { get; private set; }
+        public bool EvenFootingActive { get; private set; }
         public int CurrentAmmo { get; private set; }
-        public int MagazineSize => magazineSize;
+        public int MagazineSize { get; private set; } = 17;
         public bool IsADS { get; private set; }
         public bool IsReloading { get; private set; }
-        public WeaponType ActiveWeaponType { get; private set; } = WeaponType.TacticalRifle;
         public int ShotsFired { get; private set; }
         public int ShotsHit { get; private set; }
+
+        // Solo Power-Up Modifiers
+        public float EyeDamageMultiplier { get; set; } = 1f;
+        public int ShockEveryNHits { get; set; } = 0; // 0 = disabled
+        public bool PierceEnabled { get; set; }
+        public bool ShrapnelEnabled { get; set; }
 
         public event Action<int, int> OnAmmoChanged;
         public event Action<bool> OnReloadStateChanged;
@@ -56,17 +50,25 @@ namespace ARShooter.Weapon
         public event Action<int, Vector3, bool> OnTargetHit;
         public event Action OnWeaponFired;
         public event Action OnTargetUnclear;
+        public event Action OnBlockedBySafety;
 
         private bool _isFiringHeld;
+        private bool _semiConsumed;
         private float _nextFireTime;
         private float _currentRecoilZ;
         private float _currentRecoilPitch;
+        private float _fireInterval = 0.2f;
+        private float _reloadDuration = 1.35f;
+        private int _effectiveDamage = 25;
+        private int _hitCounter;
+        private float _baseCameraFov = 60f;
+        private float _targetAdsFov = 54f;
 
         private void Start()
         {
             if (arCamera == null) arCamera = Camera.main;
-            SelectWeapon(ActiveWeaponType);
-            if (muzzleFlashObj != null) muzzleFlashObj.SetActive(false);
+            if (arCamera != null) _baseCameraFov = arCamera.fieldOfView;
+            ApplyActiveLoadout(false);
         }
 
         private void Update()
@@ -77,64 +79,88 @@ namespace ARShooter.Weapon
             }
 
             UpdateViewmodelPose();
+            UpdateCameraFov();
 
             if (_isFiringHeld && Time.time >= _nextFireTime && !IsReloading)
             {
+                if (ActiveGun != null && (ActiveGun.fireMode == FireMode.Semi || ActiveGun.fireMode == FireMode.Rocket) && _semiConsumed)
+                {
+                    return;
+                }
                 TryFire();
             }
         }
 
-        public void SetReferences(Camera cam, Transform root, Transform muzzle, GameObject flash, OpponentVisionDetector vision = null)
+        public void SetReferences(Camera cam, Transform root, WeaponModelBuilder builder, OpponentVisionDetector vision, SafetyMonitor safety)
         {
             arCamera = cam;
             weaponRoot = root;
-            muzzlePoint = muzzle;
-            muzzleFlashObj = flash;
-            if (vision != null) visionDetector = vision;
+            modelBuilder = builder;
+            visionDetector = vision;
+            safetyMonitor = safety;
         }
 
-        public void SelectWeapon(WeaponType type)
+        public void ApplyActiveLoadout(bool evenFooting)
         {
-            ActiveWeaponType = type;
+            EvenFootingActive = evenFooting;
+            ActiveLoadout = ProgressionManager.Instance != null
+                ? ProgressionManager.Instance.ActiveLoadout
+                : new GunLoadout();
+            ActiveGun = WeaponCatalog.GetGun(ActiveLoadout.gunId);
+
+            // Compute effective stats
+            int rpm = ActiveGun.rpm;
+            int mag = ActiveGun.magSize;
+            int dmg = ActiveGun.baseDamage;
+            _reloadDuration = 1.35f;
+            _targetAdsFov = 54f;
+
+            if (!evenFooting)
+            {
+                if (ActiveLoadout.barrel == BarrelType.Match) dmg = Mathf.RoundToInt(dmg * 1.12f);
+                if (ActiveLoadout.action == ActionType.Tuned) rpm = Mathf.RoundToInt(rpm * 1.08f);
+                if (ActiveLoadout.action == ActionType.Race) rpm = Mathf.RoundToInt(rpm * 1.18f);
+                if (ActiveLoadout.magazine == MagType.ExtendedMag) mag = Mathf.RoundToInt(mag * 1.35f);
+                if (ActiveLoadout.magazine == MagType.FastMag) _reloadDuration = 0.85f;
+
+                if (ActiveLoadout.optic == OpticType.Ranger3x) _targetAdsFov = 36f;
+                else if (ActiveLoadout.optic == OpticType.Longshot6x) _targetAdsFov = 24f;
+                else if (ActiveLoadout.optic == OpticType.Datascope) _targetAdsFov = 42f;
+            }
+
+            _effectiveDamage = dmg;
+            MagazineSize = Mathf.Max(1, mag);
+            _fireInterval = 60f / Mathf.Max(30, rpm);
+            CurrentAmmo = MagazineSize;
             IsReloading = false;
 
-            if (type == WeaponType.HeavySMG)
+            if (modelBuilder != null)
             {
-                magazineSize = 30;
-                fireInterval = 0.085f;
-                reloadDuration = 1.15f;
-                recoilKickZ = -0.024f;
-                recoilKickPitch = -1.5f;
-                damageMultiplier = 0.65f;
-            }
-            else
-            {
-                magazineSize = 20;
-                fireInterval = 0.14f;
-                reloadDuration = 1.35f;
-                recoilKickZ = -0.038f;
-                recoilKickPitch = -2.4f;
-                damageMultiplier = 1f;
+                modelBuilder.RebuildWeapon(ActiveGun, ActiveLoadout, evenFooting);
             }
 
-            CurrentAmmo = magazineSize;
-            OnAmmoChanged?.Invoke(CurrentAmmo, magazineSize);
+            OnAmmoChanged?.Invoke(CurrentAmmo, MagazineSize);
         }
 
-        public void ResetMatchStats()
+        public void ResetMatchStats(bool evenFooting)
         {
             ShotsFired = 0;
             ShotsHit = 0;
-            CurrentAmmo = magazineSize;
-            IsReloading = false;
+            _hitCounter = 0;
+            EyeDamageMultiplier = 1f;
+            ShockEveryNHits = 0;
+            PierceEnabled = false;
+            ShrapnelEnabled = false;
             IsADS = false;
             OnADSChanged?.Invoke(false);
-            OnAmmoChanged?.Invoke(CurrentAmmo, magazineSize);
+            ApplyActiveLoadout(evenFooting);
         }
 
         public void SetFireHeld(bool held)
         {
             _isFiringHeld = held;
+            if (!held) _semiConsumed = false;
+
             if (held && Time.time >= _nextFireTime && !IsReloading)
             {
                 TryFire();
@@ -149,92 +175,173 @@ namespace ARShooter.Weapon
 
         public void StartReload()
         {
-            if (IsReloading || CurrentAmmo >= magazineSize) return;
+            if (IsReloading || CurrentAmmo >= MagazineSize) return;
             StartCoroutine(ReloadRoutine());
         }
 
         private void TryFire()
         {
+            if (safetyMonitor != null && safetyMonitor.IsMovingTooFast)
+            {
+                OnBlockedBySafety?.Invoke();
+                return;
+            }
+
+            if (safetyMonitor != null && safetyMonitor.PersonDetectedInSolo && GameManager.Instance != null && GameManager.Instance.IsSoloMode)
+            {
+                OnBlockedBySafety?.Invoke();
+                return;
+            }
+
             if (CurrentAmmo <= 0)
             {
                 StartReload();
                 return;
             }
 
-            _nextFireTime = Time.time + fireInterval;
+            _semiConsumed = true;
+
+            if (ActiveGun != null && ActiveGun.fireMode == FireMode.Burst)
+            {
+                StartCoroutine(BurstRoutine());
+                return;
+            }
+
+            ExecuteSingleShot();
+        }
+
+        private IEnumerator BurstRoutine()
+        {
+            _nextFireTime = Time.time + 0.36f;
+            for (int i = 0; i < 3; i++)
+            {
+                if (CurrentAmmo <= 0 || IsReloading) break;
+                ExecuteSingleShot(false);
+                yield return new WaitForSeconds(0.065f);
+            }
+            if (CurrentAmmo <= 0) StartReload();
+        }
+
+        private void ExecuteSingleShot(bool autoReloadOnZero = true)
+        {
+            _nextFireTime = Time.time + _fireInterval;
             CurrentAmmo--;
             ShotsFired++;
-            OnAmmoChanged?.Invoke(CurrentAmmo, magazineSize);
+            OnAmmoChanged?.Invoke(CurrentAmmo, MagazineSize);
             OnWeaponFired?.Invoke();
-            ProceduralSFX.Instance?.PlayShot();
 
-            _currentRecoilZ = recoilKickZ;
-            _currentRecoilPitch = recoilKickPitch;
+            bool suppressed = !EvenFootingActive && ActiveLoadout != null && ActiveLoadout.muzzle == MuzzleType.Suppressor;
+            if (!suppressed) ProceduralSFX.Instance?.PlayShot();
+            else ProceduralSFX.Instance?.PlayHit(false);
 
-            if (muzzleFlashObj != null)
+            GameSettings.Instance?.TriggerHaptic();
+
+            _currentRecoilZ = -0.036f;
+            _currentRecoilPitch = -2.2f;
+
+            bool hideFlashes = GameSettings.Instance != null && GameSettings.Instance.HideFlashes;
+            if (!suppressed && !hideFlashes && modelBuilder != null && modelBuilder.MuzzleFlash != null)
             {
                 StopCoroutine(nameof(FlashMuzzleRoutine));
                 StartCoroutine(nameof(FlashMuzzleRoutine));
             }
 
             PerformShot();
+
+            // Light Wars automatic magazine reload when empty
+            if (autoReloadOnZero && CurrentAmmo <= 0)
+            {
+                StartReload();
+            }
         }
 
         private void PerformShot()
         {
-            if (arCamera == null) return;
+            if (arCamera == null || ActiveGun == null) return;
 
-            Ray centerRay = arCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
-            Vector3 tracerStart = muzzlePoint != null ? muzzlePoint.position : centerRay.origin + arCamera.transform.right * 0.1f;
-            Vector3 tracerEnd = centerRay.origin + centerRay.direction * maxRange;
+            int pellets = ActiveGun.pellets;
+            Color tracerCol = WeaponCatalog.GetTracerColor(ActiveLoadout?.tracerId);
+            Vector3 tracerStart = (modelBuilder != null && modelBuilder.MuzzlePoint != null)
+                ? modelBuilder.MuzzlePoint.position
+                : arCamera.transform.position + arCamera.transform.right * 0.1f;
 
-            if (Physics.Raycast(centerRay, out RaycastHit hit, maxRange))
+            for (int p = 0; p < pellets; p++)
             {
-                tracerEnd = hit.point;
-                TargetHitbox hitbox = hit.collider.GetComponent<TargetHitbox>();
-                if (hitbox != null)
+                Vector3 dir = arCamera.transform.forward;
+                if (pellets > 1)
                 {
-                    int dmg = Mathf.Max(1, Mathf.RoundToInt(hitbox.ApplyHit(damageMultiplier)));
-                    ShotsHit++;
-                    if (hitbox.IsCriticalZone) GameManager.Instance?.RegisterHeadshot();
-                    ProceduralSFX.Instance?.PlayHit(hitbox.IsCriticalZone);
-                    OnTargetHit?.Invoke(dmg, hit.point, hitbox.IsCriticalZone);
+                    float spread = ActiveGun.spreadAngle;
+                    dir = Quaternion.Euler(UnityEngine.Random.Range(-spread, spread), UnityEngine.Random.Range(-spread, spread), 0f) * dir;
                 }
-            }
-            else if (visionDetector != null)
-            {
-                VisionHitResult visionResult = visionDetector.EvaluateReticleHit(out int visionDmg);
-                if (visionResult == VisionHitResult.UnclearIdentity)
-                {
-                    NotifyTargetUnclear();
-                }
-                else if (visionDmg > 0)
-                {
-                    int scaledDmg = Mathf.Max(1, Mathf.RoundToInt(visionDmg * damageMultiplier));
-                    bool crit = visionResult == VisionHitResult.Headshot;
-                    ShotsHit++;
-                    if (crit) GameManager.Instance?.RegisterHeadshot();
-                    ProceduralSFX.Instance?.PlayHit(crit);
-                    Vector3 popupWorld = centerRay.origin + centerRay.direction * 3.0f;
-                    OnTargetHit?.Invoke(scaledDmg, popupWorld, crit);
-                }
-            }
 
-            SpawnTracer(tracerStart, tracerEnd);
+                Ray ray = new Ray(arCamera.transform.position, dir);
+                Vector3 tracerEnd = ray.origin + ray.direction * 60f;
+
+                RaycastHit[] hits = Physics.RaycastAll(ray, 60f);
+                Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+
+                bool hitAnyCollider = false;
+                foreach (var hit in hits)
+                {
+                    tracerEnd = hit.point;
+                    TargetHitbox hitbox = hit.collider.GetComponent<TargetHitbox>();
+                    if (hitbox == null) continue;
+
+                    hitAnyCollider = true;
+                    ApplyDroneHit(hitbox, hit.point);
+                    if (!PierceEnabled) break;
+                }
+
+                if (!hitAnyCollider && p == 0 && visionDetector != null)
+                {
+                    VisionHitResult visionResult = visionDetector.EvaluateReticleHit(out int _);
+                    if (visionResult == VisionHitResult.UnclearIdentity)
+                    {
+                        NotifyTargetUnclear();
+                    }
+                    else if (visionResult != VisionHitResult.Miss)
+                    {
+                        bool crit = visionResult == VisionHitResult.Headshot;
+                        int dmg = crit ? Mathf.RoundToInt(_effectiveDamage * 2.2f) : _effectiveDamage;
+                        ShotsHit++;
+                        if (crit) GameManager.Instance?.RegisterHeadshot();
+                        ProceduralSFX.Instance?.PlayHit(crit);
+                        OnTargetHit?.Invoke(dmg, ray.origin + ray.direction * 3.0f, crit);
+                    }
+                }
+
+                SpawnTracer(tracerStart, tracerEnd, tracerCol);
+            }
         }
 
-        private void SpawnTracer(Vector3 start, Vector3 end)
+        private void ApplyDroneHit(TargetHitbox hitbox, Vector3 hitPoint)
+        {
+            float mult = hitbox.IsCriticalZone ? 2.2f * EyeDamageMultiplier : 1.0f;
+            int dmg = Mathf.Max(1, Mathf.RoundToInt(_effectiveDamage * mult));
+
+            _hitCounter++;
+            bool stun = ShockEveryNHits > 0 && (_hitCounter % ShockEveryNHits == 0);
+            hitbox.ApplyDirectDamage(dmg, stun, ActiveGun.fireMode == FireMode.Rocket, ShrapnelEnabled);
+
+            ShotsHit++;
+            if (hitbox.IsCriticalZone) GameManager.Instance?.RegisterHeadshot();
+            ProceduralSFX.Instance?.PlayHit(hitbox.IsCriticalZone);
+            OnTargetHit?.Invoke(dmg, hitPoint, hitbox.IsCriticalZone);
+        }
+
+        private void SpawnTracer(Vector3 start, Vector3 end, Color col)
         {
             GameObject tracerGo = new GameObject("BulletTracer");
             BulletTracer tracer = tracerGo.AddComponent<BulletTracer>();
-            tracer.Initialize(start, end);
+            tracer.Initialize(start, end, col);
         }
 
         private IEnumerator FlashMuzzleRoutine()
         {
-            muzzleFlashObj.SetActive(true);
+            GameObject flash = modelBuilder.MuzzleFlash;
+            flash.SetActive(true);
             yield return new WaitForSeconds(0.045f);
-            if (muzzleFlashObj != null) muzzleFlashObj.SetActive(false);
+            if (flash != null) flash.SetActive(false);
         }
 
         private IEnumerator ReloadRoutine()
@@ -245,12 +352,12 @@ namespace ARShooter.Weapon
             OnReloadStateChanged?.Invoke(true);
             ProceduralSFX.Instance?.PlayReload();
 
-            yield return new WaitForSeconds(reloadDuration);
+            yield return new WaitForSeconds(_reloadDuration);
 
-            CurrentAmmo = magazineSize;
+            CurrentAmmo = MagazineSize;
             IsReloading = false;
             OnReloadStateChanged?.Invoke(false);
-            OnAmmoChanged?.Invoke(CurrentAmmo, magazineSize);
+            OnAmmoChanged?.Invoke(CurrentAmmo, MagazineSize);
         }
 
         private void UpdateViewmodelPose()
@@ -260,7 +367,7 @@ namespace ARShooter.Weapon
             _currentRecoilZ = Mathf.Lerp(_currentRecoilZ, 0f, Time.deltaTime * 18f);
             _currentRecoilPitch = Mathf.Lerp(_currentRecoilPitch, 0f, Time.deltaTime * 18f);
 
-            float swayAmp = IsADS ? 0.0012f : 0.0045f;
+            float swayAmp = IsADS ? 0.001f : 0.004f;
             Vector3 idleSway = new Vector3(
                 Mathf.Sin(Time.time * 1.4f) * swayAmp,
                 Mathf.Cos(Time.time * 2.1f) * swayAmp,
@@ -276,6 +383,13 @@ namespace ARShooter.Weapon
 
             weaponRoot.localPosition = Vector3.Lerp(weaponRoot.localPosition, targetPos, Time.deltaTime * adsSpeed);
             weaponRoot.localRotation = Quaternion.Slerp(weaponRoot.localRotation, targetRot, Time.deltaTime * adsSpeed);
+        }
+
+        private void UpdateCameraFov()
+        {
+            if (arCamera == null) return;
+            float goal = IsADS ? _targetAdsFov : _baseCameraFov;
+            arCamera.fieldOfView = Mathf.Lerp(arCamera.fieldOfView, goal, Time.deltaTime * 12f);
         }
 
         public void NotifyTargetUnclear()

@@ -3,28 +3,36 @@ using UnityEngine;
 
 namespace ARShooter.Core
 {
+    public enum MatchMode { Solo, FreeForAll, Teams, Practice }
+
     /// <summary>
-    /// Central match state controller managing health, match timer, pause state, kills, and headshots.
+    /// Central match controller with Light Wars 500 HP baseline, Solo Wave tracking,
+    /// Squad FFA / 3v3 Teams / Practice support, and kill feed events.
     /// </summary>
     public class GameManager : MonoBehaviour
     {
         public static GameManager Instance { get; private set; }
 
         [Header("Match Settings")]
-        [SerializeField] private float matchDurationSeconds = 120f;
-        [SerializeField] private int maxHealth = 100;
+        [SerializeField] private float squadDurationSeconds = 180f;
+        [SerializeField] private int maxHealth = 500;
 
         public int CurrentHealth { get; private set; }
         public int MaxHealth => maxHealth;
         public float RemainingTime { get; private set; }
         public int Eliminations { get; private set; }
         public int Headshots { get; private set; }
+        public int CurrentWave { get; private set; } = 1;
         public bool IsPaused { get; private set; }
         public bool IsMatchActive { get; private set; }
+        public MatchMode ActiveMode { get; private set; } = MatchMode.Solo;
+        public bool IsSoloMode => ActiveMode == MatchMode.Solo;
 
         public event Action<int, int> OnHealthChanged;
         public event Action<float> OnTimerUpdated;
         public event Action<int> OnEliminationScored;
+        public event Action<int> OnWaveChanged;
+        public event Action<string> OnFeedBanner;
         public event Action<bool> OnPauseChanged;
         public event Action OnPlayerDamaged;
         public event Action OnPlayerEliminated;
@@ -42,10 +50,9 @@ namespace ARShooter.Core
 
         private void Start()
         {
-            // Wait in Lobby until player selects Solo or PvP
             IsMatchActive = false;
             CurrentHealth = maxHealth;
-            RemainingTime = matchDurationSeconds;
+            RemainingTime = squadDurationSeconds;
             OnHealthChanged?.Invoke(CurrentHealth, maxHealth);
             OnTimerUpdated?.Invoke(RemainingTime);
         }
@@ -54,12 +61,19 @@ namespace ARShooter.Core
         {
             if (!IsMatchActive || IsPaused) return;
 
+            if (ActiveMode == MatchMode.Solo || ActiveMode == MatchMode.Practice)
+            {
+                // Solo/Practice has no countdown clock (wave survival)
+                return;
+            }
+
             RemainingTime -= Time.deltaTime;
             if (RemainingTime <= 0f)
             {
                 RemainingTime = 0f;
                 IsMatchActive = false;
                 OnTimerUpdated?.Invoke(RemainingTime);
+                ProgressionManager.Instance?.RecordMatchFinish(Eliminations > 0, 0);
                 OnMatchEnded?.Invoke();
                 return;
             }
@@ -67,12 +81,14 @@ namespace ARShooter.Core
             OnTimerUpdated?.Invoke(RemainingTime);
         }
 
-        public void StartMatch()
+        public void StartMatch(MatchMode mode)
         {
+            ActiveMode = mode;
             CurrentHealth = maxHealth;
-            RemainingTime = matchDurationSeconds;
+            RemainingTime = squadDurationSeconds;
             Eliminations = 0;
             Headshots = 0;
+            CurrentWave = 1;
             IsPaused = false;
             IsMatchActive = true;
             Time.timeScale = 1f;
@@ -80,7 +96,19 @@ namespace ARShooter.Core
             OnHealthChanged?.Invoke(CurrentHealth, maxHealth);
             OnTimerUpdated?.Invoke(RemainingTime);
             OnEliminationScored?.Invoke(Eliminations);
+            OnWaveChanged?.Invoke(CurrentWave);
             OnPauseChanged?.Invoke(false);
+        }
+
+        public void SetWave(int wave)
+        {
+            CurrentWave = wave;
+            OnWaveChanged?.Invoke(CurrentWave);
+        }
+
+        public void PostFeed(string text)
+        {
+            OnFeedBanner?.Invoke(text);
         }
 
         public void SetPaused(bool paused)
@@ -104,6 +132,13 @@ namespace ARShooter.Core
             OnPauseChanged?.Invoke(false);
         }
 
+        public void AddHealth(int amount)
+        {
+            if (!IsMatchActive) return;
+            CurrentHealth = Mathf.Min(maxHealth, CurrentHealth + amount);
+            OnHealthChanged?.Invoke(CurrentHealth, maxHealth);
+        }
+
         public void ApplyDamage(int amount)
         {
             if (!IsMatchActive || CurrentHealth <= 0) return;
@@ -115,6 +150,7 @@ namespace ARShooter.Core
             if (CurrentHealth == 0)
             {
                 IsMatchActive = false;
+                ProgressionManager.Instance?.RecordMatchFinish(false, IsSoloMode ? CurrentWave : 0);
                 OnPlayerEliminated?.Invoke();
             }
         }

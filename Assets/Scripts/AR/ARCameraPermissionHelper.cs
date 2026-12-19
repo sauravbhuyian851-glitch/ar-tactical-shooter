@@ -10,8 +10,8 @@ namespace ARShooter.AR
 {
     /// <summary>
     /// Ensures runtime camera permissions are granted, activates ARSession + 6DoF XR pose,
-    /// and automatically falls back to rear WebCamTexture + Gyroscope if ARCore/ARKit
-    /// is unavailable or slow to initialize on the device.
+    /// and automatically falls back to rear WebCamTexture + Gyroscope (or Accelerometer tilt)
+    /// so every Android 11+ phone runs smoothly even without ARCore or a hardware gyroscope.
     /// </summary>
     public class ARCameraPermissionHelper : MonoBehaviour
     {
@@ -42,26 +42,17 @@ namespace ARShooter.AR
 
         private void OnEnable()
         {
-            if (arCameraManager != null)
-            {
-                arCameraManager.frameReceived += OnARFrameReceived;
-            }
+            if (arCameraManager != null) arCameraManager.frameReceived += OnARFrameReceived;
         }
 
         private void OnDisable()
         {
-            if (arCameraManager != null)
-            {
-                arCameraManager.frameReceived -= OnARFrameReceived;
-            }
+            if (arCameraManager != null) arCameraManager.frameReceived -= OnARFrameReceived;
         }
 
         private void Start()
         {
-            if (fallbackCameraFeed != null)
-            {
-                fallbackCameraFeed.gameObject.SetActive(false);
-            }
+            if (fallbackCameraFeed != null) fallbackCameraFeed.gameObject.SetActive(false);
             EnsureCameraPermission();
         }
 
@@ -76,7 +67,7 @@ namespace ARShooter.AR
                 _arWaitTimer += Time.deltaTime;
                 bool unsupported = ARSession.state == ARSessionState.Unsupported
                                 || ARSession.state == ARSessionState.NeedsInstall;
-                if (unsupported || _arWaitTimer > 2.0f)
+                if (unsupported || _arWaitTimer > 1.8f)
                 {
                     StartFallbackWebCam();
                 }
@@ -85,7 +76,7 @@ namespace ARShooter.AR
             if (_fallbackActive && _webCam != null && _webCam.isPlaying)
             {
                 UpdateFallbackCameraAspect();
-                UpdateGyroRotation();
+                UpdateMotionAiming();
             }
         }
 
@@ -96,13 +87,9 @@ namespace ARShooter.AR
             if (!device.isValid) return;
 
             if (device.TryGetFeatureValue(CommonUsages.centerEyePosition, out Vector3 pos))
-            {
                 mainCamera.transform.localPosition = pos;
-            }
             if (device.TryGetFeatureValue(CommonUsages.centerEyeRotation, out Quaternion rot))
-            {
                 mainCamera.transform.localRotation = rot;
-            }
         }
 
         public void EnsureCameraPermission()
@@ -119,14 +106,8 @@ namespace ARShooter.AR
                 return;
             }
 
-            if (arSession != null && !arSession.enabled)
-            {
-                arSession.enabled = true;
-            }
-            if (arCameraManager != null && !arCameraManager.enabled)
-            {
-                arCameraManager.enabled = true;
-            }
+            if (arSession != null && !arSession.enabled) arSession.enabled = true;
+            if (arCameraManager != null && !arCameraManager.enabled) arCameraManager.enabled = true;
         }
 
         private static bool HasCameraPermission()
@@ -141,10 +122,7 @@ namespace ARShooter.AR
         private void OnARFrameReceived(ARCameraFrameEventArgs args)
         {
             _arFrameReceived = true;
-            if (_fallbackActive)
-            {
-                StopFallbackWebCam();
-            }
+            if (_fallbackActive) StopFallbackWebCam();
         }
 
         private void StartFallbackWebCam()
@@ -170,15 +148,9 @@ namespace ARShooter.AR
             fallbackCameraFeed.texture = _webCam;
             fallbackCameraFeed.gameObject.SetActive(true);
 
-            if (mainCamera != null)
-            {
-                mainCamera.clearFlags = CameraClearFlags.Depth;
-            }
-
-            if (SystemInfo.supportsGyroscope)
-            {
-                Input.gyro.enabled = true;
-            }
+            if (mainCamera != null) mainCamera.clearFlags = CameraClearFlags.Depth;
+            if (SystemInfo.supportsGyroscope) Input.gyro.enabled = true;
+            Input.compass.enabled = true;
 
             _fallbackActive = true;
         }
@@ -192,14 +164,8 @@ namespace ARShooter.AR
                 Destroy(_webCam);
                 _webCam = null;
             }
-            if (fallbackCameraFeed != null)
-            {
-                fallbackCameraFeed.gameObject.SetActive(false);
-            }
-            if (mainCamera != null)
-            {
-                mainCamera.clearFlags = CameraClearFlags.SolidColor;
-            }
+            if (fallbackCameraFeed != null) fallbackCameraFeed.gameObject.SetActive(false);
+            if (mainCamera != null) mainCamera.clearFlags = CameraClearFlags.SolidColor;
         }
 
         private void UpdateFallbackCameraAspect()
@@ -216,29 +182,37 @@ namespace ARShooter.AR
             }
         }
 
-        private void UpdateGyroRotation()
+        private void UpdateMotionAiming()
         {
-            if (mainCamera == null || !SystemInfo.supportsGyroscope || !Input.gyro.enabled) return;
+            if (mainCamera == null) return;
 
-            Quaternion attitude = Input.gyro.attitude;
-            Quaternion converted = new Quaternion(attitude.x, attitude.y, -attitude.z, -attitude.w);
-            Quaternion aligned = Quaternion.Euler(90f, 0f, 0f) * converted;
-
-            if (!_gyroInitialized)
+            if (SystemInfo.supportsGyroscope && Input.gyro.enabled)
             {
-                _gyroInitialOffset = Quaternion.Inverse(aligned);
-                _gyroInitialized = true;
+                Quaternion attitude = Input.gyro.attitude;
+                Quaternion converted = new Quaternion(attitude.x, attitude.y, -attitude.z, -attitude.w);
+                Quaternion aligned = Quaternion.Euler(90f, 0f, 0f) * converted;
+
+                if (!_gyroInitialized)
+                {
+                    _gyroInitialOffset = Quaternion.Inverse(aligned);
+                    _gyroInitialized = true;
+                }
+
+                mainCamera.transform.localRotation = _gyroInitialOffset * aligned;
+                return;
             }
 
-            mainCamera.transform.localRotation = _gyroInitialOffset * aligned;
+            // Budget-phone fallback without gyroscope: pitch from accelerometer + yaw from compass/tilt
+            Vector3 acc = Input.acceleration;
+            float pitch = Mathf.Clamp(-acc.z * 55f, -50f, 50f);
+            float yaw = Input.compass.enabled ? Input.compass.trueHeading : acc.x * 45f;
+            Quaternion target = Quaternion.Euler(pitch, yaw, 0f);
+            mainCamera.transform.localRotation = Quaternion.Slerp(mainCamera.transform.localRotation, target, Time.deltaTime * 8f);
         }
 
         private void OnApplicationFocus(bool hasFocus)
         {
-            if (hasFocus)
-            {
-                EnsureCameraPermission();
-            }
+            if (hasFocus) EnsureCameraPermission();
         }
 
         private void OnDestroy()
