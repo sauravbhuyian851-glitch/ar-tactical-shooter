@@ -17,11 +17,12 @@ Cross-platform AR camera shooter built with **Unity 2022.3 LTS + AR Foundation +
    git remote add origin <YOUR_GITHUB_REPO_URL>
    git push -u origin main
    ```
-2. Generate your free Unity Personal license (no local Unity Hub needed):
-   - In GitHub **Actions**, run **Generate Unity Activation File** and download the `.alf` artifact.
-   - Upload that `.alf` file at [license.unity3d.com/manual](https://license.unity3d.com/manual) to download your `.ulf` file.
-   - In **GitHub Repo -> Settings -> Secrets and variables -> Actions**, add:
-     - `UNITY_LICENSE` (paste the full contents of the `.ulf` file)
+2. Generate your free Unity Personal license (only **Unity Hub** is needed—no heavy Unity Editor install):
+   - Install **Unity Hub** (`winget install Unity.UnityHub` or from [unity.com/download](https://unity.com/download)) and sign in with your Unity account.
+   - Go to **Preferences → Licenses → Add → Get a free personal license**.
+   - Locate `C:\ProgramData\Unity\Unity_lic.ulf` (enable hidden items if needed).
+   - In **GitHub Repo → Settings → Secrets and variables → Actions**, add:
+     - `UNITY_LICENSE` (paste the full XML contents of `Unity_lic.ulf`)
      - `UNITY_EMAIL` (your Unity account email)
      - `UNITY_PASSWORD` (your Unity account password)
 3. Run the **Build AR Shooter (Cloud CI)** workflow in the **Actions** tab and download **`ARShooter-Android-APK`** when it finishes.
