@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.UI;
 using UnityEngine.XR;
 using UnityEngine.XR.ARFoundation;
 #if UNITY_ANDROID
@@ -9,35 +8,36 @@ using UnityEngine.Android;
 namespace ARShooter.AR
 {
     /// <summary>
-    /// Ensures runtime camera permissions are granted, activates ARSession + 6DoF XR pose,
-    /// and automatically falls back to rear WebCamTexture + Gyroscope (or Accelerometer tilt)
-    /// so every Android 11+ phone runs smoothly even without ARCore or a hardware gyroscope.
+    /// Manages Camera permission, ARSession + 6DoF XR pose, and a 3D background Quad fallback
+    /// using WebCamTexture + Gyro/Accelerometer. Releases ARSession/ARCameraManager before starting
+    /// WebCamTexture so Android Camera2 never blocks or renders a blank white frame.
     /// </summary>
     public class ARCameraPermissionHelper : MonoBehaviour
     {
         [SerializeField] private ARSession arSession;
         [SerializeField] private ARCameraManager arCameraManager;
         [SerializeField] private Camera mainCamera;
-        [SerializeField] private RawImage fallbackCameraFeed;
-        [SerializeField] private AspectRatioFitter fallbackAspectFitter;
+        [SerializeField] private GameObject fallbackQuad;
+        [SerializeField] private Renderer fallbackRenderer;
 
         private bool _permissionRequested;
         private bool _arFrameReceived;
-        private bool _fallbackActive;
+        private bool _fallbackStarted;
+        private bool _fallbackFrameReady;
         private WebCamTexture _webCam;
         private float _arWaitTimer;
         private Quaternion _gyroInitialOffset = Quaternion.identity;
         private bool _gyroInitialized;
 
-        public WebCamTexture ActiveWebCam => _fallbackActive ? _webCam : null;
+        public WebCamTexture ActiveWebCam => (_fallbackStarted && _fallbackFrameReady) ? _webCam : null;
 
-        public void Configure(ARSession session, ARCameraManager camMgr, Camera cam, RawImage feed, AspectRatioFitter fitter)
+        public void Configure(ARSession session, ARCameraManager camMgr, Camera cam, GameObject quad, Renderer quadRenderer)
         {
             arSession = session;
             arCameraManager = camMgr;
             mainCamera = cam;
-            fallbackCameraFeed = feed;
-            fallbackAspectFitter = fitter;
+            fallbackQuad = quad;
+            fallbackRenderer = quadRenderer;
         }
 
         private void OnEnable()
@@ -52,7 +52,7 @@ namespace ARShooter.AR
 
         private void Start()
         {
-            if (fallbackCameraFeed != null) fallbackCameraFeed.gameObject.SetActive(false);
+            if (fallbackQuad != null) fallbackQuad.SetActive(false);
             EnsureCameraPermission();
         }
 
@@ -61,21 +61,36 @@ namespace ARShooter.AR
             if (_arFrameReceived)
             {
                 UpdateARDevicePose();
+                return;
             }
-            else if (!_fallbackActive && HasCameraPermission())
+
+            if (!_fallbackStarted && HasCameraPermission())
             {
                 _arWaitTimer += Time.deltaTime;
                 bool unsupported = ARSession.state == ARSessionState.Unsupported
                                 || ARSession.state == ARSessionState.NeedsInstall;
-                if (unsupported || _arWaitTimer > 1.8f)
+                if (unsupported || _arWaitTimer > 2.5f)
                 {
                     StartFallbackWebCam();
                 }
             }
 
-            if (_fallbackActive && _webCam != null && _webCam.isPlaying)
+            if (_fallbackStarted)
             {
-                UpdateFallbackCameraAspect();
+                if (_webCam != null && _webCam.isPlaying && _webCam.width > 64 && _webCam.didUpdateThisFrame)
+                {
+                    if (!_fallbackFrameReady)
+                    {
+                        _fallbackFrameReady = true;
+                        if (fallbackRenderer != null)
+                        {
+                            fallbackRenderer.material.mainTexture = _webCam;
+                            fallbackRenderer.material.color = Color.white;
+                        }
+                        if (fallbackQuad != null) fallbackQuad.SetActive(true);
+                    }
+                    UpdateQuadTransform();
+                }
                 UpdateMotionAiming();
             }
         }
@@ -106,8 +121,11 @@ namespace ARShooter.AR
                 return;
             }
 
-            if (arSession != null && !arSession.enabled) arSession.enabled = true;
-            if (arCameraManager != null && !arCameraManager.enabled) arCameraManager.enabled = true;
+            if (!_fallbackStarted)
+            {
+                if (arSession != null && !arSession.enabled) arSession.enabled = true;
+                if (arCameraManager != null && !arCameraManager.enabled) arCameraManager.enabled = true;
+            }
         }
 
         private static bool HasCameraPermission()
@@ -122,12 +140,18 @@ namespace ARShooter.AR
         private void OnARFrameReceived(ARCameraFrameEventArgs args)
         {
             _arFrameReceived = true;
-            if (_fallbackActive) StopFallbackWebCam();
+            if (_fallbackStarted) StopFallbackWebCam();
         }
 
         private void StartFallbackWebCam()
         {
-            if (_fallbackActive || fallbackCameraFeed == null) return;
+            if (_fallbackStarted) return;
+            _fallbackStarted = true;
+            _fallbackFrameReady = false;
+
+            // Release ARCore/Camera2 lock before opening WebCamTexture
+            if (arCameraManager != null) arCameraManager.enabled = false;
+            if (arSession != null) arSession.enabled = false;
 
             WebCamDevice[] devices = WebCamTexture.devices;
             if (devices == null || devices.Length == 0) return;
@@ -145,41 +169,44 @@ namespace ARShooter.AR
             _webCam = new WebCamTexture(chosenName, 1280, 720, 30);
             _webCam.Play();
 
-            fallbackCameraFeed.texture = _webCam;
-            fallbackCameraFeed.gameObject.SetActive(true);
-
-            if (mainCamera != null) mainCamera.clearFlags = CameraClearFlags.Depth;
             if (SystemInfo.supportsGyroscope) Input.gyro.enabled = true;
             Input.compass.enabled = true;
-
-            _fallbackActive = true;
         }
 
         private void StopFallbackWebCam()
         {
-            _fallbackActive = false;
+            _fallbackStarted = false;
+            _fallbackFrameReady = false;
             if (_webCam != null)
             {
                 _webCam.Stop();
                 Destroy(_webCam);
                 _webCam = null;
             }
-            if (fallbackCameraFeed != null) fallbackCameraFeed.gameObject.SetActive(false);
-            if (mainCamera != null) mainCamera.clearFlags = CameraClearFlags.SolidColor;
+            if (fallbackQuad != null) fallbackQuad.SetActive(false);
         }
 
-        private void UpdateFallbackCameraAspect()
+        private void UpdateQuadTransform()
         {
-            if (fallbackAspectFitter != null && _webCam.height > 0)
+            if (fallbackQuad == null || mainCamera == null || _webCam == null || _webCam.height <= 0) return;
+
+            float dist = 75f;
+            float frustumHeight = 2.0f * dist * Mathf.Tan(mainCamera.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            float frustumWidth = frustumHeight * mainCamera.aspect;
+
+            float camAspect = (float)_webCam.width / _webCam.height;
+            float quadW = frustumWidth;
+            float quadH = quadW / camAspect;
+            if (quadH < frustumHeight)
             {
-                fallbackAspectFitter.aspectRatio = (float)_webCam.width / _webCam.height;
+                quadH = frustumHeight;
+                quadW = quadH * camAspect;
             }
-            if (fallbackCameraFeed != null)
-            {
-                float scaleY = _webCam.videoVerticallyMirrored ? -1f : 1f;
-                fallbackCameraFeed.rectTransform.localScale = new Vector3(1f, scaleY, 1f);
-                fallbackCameraFeed.rectTransform.localEulerAngles = new Vector3(0f, 0f, -_webCam.videoRotationAngle);
-            }
+
+            float scaleY = _webCam.videoVerticallyMirrored ? -quadH : quadH;
+            fallbackQuad.transform.localPosition = new Vector3(0f, 0f, dist);
+            fallbackQuad.transform.localScale = new Vector3(quadW, scaleY, 1f);
+            fallbackQuad.transform.localRotation = Quaternion.Euler(0f, 0f, -_webCam.videoRotationAngle);
         }
 
         private void UpdateMotionAiming()
@@ -202,7 +229,6 @@ namespace ARShooter.AR
                 return;
             }
 
-            // Budget-phone fallback without gyroscope: pitch from accelerometer + yaw from compass/tilt
             Vector3 acc = Input.acceleration;
             float pitch = Mathf.Clamp(-acc.z * 55f, -50f, 50f);
             float yaw = Input.compass.enabled ? Input.compass.trueHeading : acc.x * 45f;

@@ -237,7 +237,7 @@ namespace ARShooter.Editor
             arCamGo.AddComponent<ARCameraBackground>();
             xrOrigin.Camera = cam;
 
-            var (fallbackRawImg, fallbackFitter) = BuildFallbackCameraCanvas(cam);
+            var (fallbackQuad, fallbackRenderer) = BuildFallbackCameraQuad(arCamGo.transform);
 
             // Weapon Viewmodel Root with dynamic WeaponModelBuilder
             GameObject weaponRootGo = new GameObject("WeaponViewmodel");
@@ -253,7 +253,7 @@ namespace ARShooter.Editor
             systemsGo.AddComponent<ProceduralSFX>();
 
             ARCameraPermissionHelper permHelper = systemsGo.AddComponent<ARCameraPermissionHelper>();
-            permHelper.Configure(arSession, arCamManager, cam, fallbackRawImg, fallbackFitter);
+            permHelper.Configure(arSession, arCamManager, cam, fallbackQuad, fallbackRenderer);
 
             ARCameraFrameSampler frameSampler = systemsGo.AddComponent<ARCameraFrameSampler>();
             frameSampler.SetCameraManager(arCamManager, permHelper);
@@ -288,30 +288,21 @@ namespace ARShooter.Editor
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
         }
 
-        private static (RawImage feed, AspectRatioFitter fitter) BuildFallbackCameraCanvas(Camera cam)
+        private static (GameObject quad, Renderer quadRenderer) BuildFallbackCameraQuad(Transform parentCam)
         {
-            GameObject bgCanvasGo = new GameObject("FallbackCameraCanvas");
-            Canvas bgCanvas = bgCanvasGo.AddComponent<Canvas>();
-            bgCanvas.renderMode = RenderMode.ScreenSpaceCamera;
-            bgCanvas.worldCamera = cam;
-            bgCanvas.planeDistance = 80f;
-            bgCanvas.sortingOrder = -100;
+            GameObject quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            quad.name = "FallbackCameraQuad";
+            Object.DestroyImmediate(quad.GetComponent<Collider>());
+            quad.transform.SetParent(parentCam, false);
+            quad.transform.localPosition = new Vector3(0f, 0f, 75f);
+            quad.transform.localScale = new Vector3(120f, 70f, 1f);
 
-            GameObject rawGo = new GameObject("CameraFeed");
-            rawGo.transform.SetParent(bgCanvasGo.transform, false);
-            RawImage raw = rawGo.AddComponent<RawImage>();
-            raw.raycastTarget = false;
-            RectTransform rt = raw.rectTransform;
-            rt.anchorMin = Vector2.zero;
-            rt.anchorMax = Vector2.one;
-            rt.offsetMin = Vector2.zero;
-            rt.offsetMax = Vector2.zero;
-
-            AspectRatioFitter fitter = rawGo.AddComponent<AspectRatioFitter>();
-            fitter.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
-            fitter.aspectRatio = 16f / 9f;
-
-            return (raw, fitter);
+            Renderer r = quad.GetComponent<Renderer>();
+            r.shadowCastingMode = ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            r.material = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { color = Color.black };
+            quad.SetActive(false);
+            return (quad, r);
         }
 
         private static void BuildHUDCanvas(
@@ -362,13 +353,13 @@ namespace ARShooter.Editor
             swatch.raycastTarget = false;
 
             // Left 500 HP Bar
-            Text healthText = CreateUIText("HealthText", canvasGo.transform, new Vector2(0f, 0.5f), new Vector2(70f, 245f), new Vector2(120f, 50f), "500", 34, Color.white, uiFont);
-            List<Image> hpSegs = CreateSegmentedColumn("HealthSegments", canvasGo.transform, new Vector2(0f, 0.5f), new Vector2(70f, 0f), 20);
+            Text healthText = CreateUIText("HealthText", canvasGo.transform, new Vector2(0f, 0.5f), new Vector2(56f, 245f), new Vector2(120f, 50f), "500", 34, Color.white, uiFont);
+            List<Image> hpSegs = CreateSegmentedColumn("HealthSegments", canvasGo.transform, new Vector2(0f, 0.5f), new Vector2(46f, 0f), 20);
 
-            // Right Ammo Gauge & Spare Mags
-            Text ammoText = CreateUIText("AmmoText", canvasGo.transform, new Vector2(1f, 0.5f), new Vector2(-85f, 245f), new Vector2(150f, 50f), "17/17", 30, Color.white, uiFont);
-            List<Image> ammoSegs = CreateSegmentedColumn("AmmoSegments", canvasGo.transform, new Vector2(1f, 0.5f), new Vector2(-70f, 0f), 20);
-            Text spareMagsText = CreateUIText("SpareMagsText", canvasGo.transform, new Vector2(1f, 0.5f), new Vector2(-85f, -230f), new Vector2(150f, 40f), "MAGS ∞", 22, new Color(0.8f, 0.88f, 1f), uiFont);
+            // Right Ammo Gauge & Spare Mags (spaced cleanly away from RELOAD/FIRE circles)
+            Text ammoText = CreateUIText("AmmoText", canvasGo.transform, new Vector2(1f, 0.5f), new Vector2(-56f, 245f), new Vector2(150f, 50f), "17/17", 30, Color.white, uiFont);
+            List<Image> ammoSegs = CreateSegmentedColumn("AmmoSegments", canvasGo.transform, new Vector2(1f, 0.5f), new Vector2(-42f, 0f), 20);
+            Text spareMagsText = CreateUIText("SpareMagsText", canvasGo.transform, new Vector2(1f, 0.5f), new Vector2(-56f, -230f), new Vector2(150f, 40f), "MAGS ∞", 22, new Color(0.8f, 0.88f, 1f), uiFont);
 
             // Center Crosshair, Datascope, X HitMarker, Safety & Reload Prompts
             Text crosshairText = CreateUIText("CrosshairDot", canvasGo.transform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(40f, 40f), "+", 38, new Color(1f, 1f, 1f, 0.85f), uiFont);
@@ -379,14 +370,14 @@ namespace ARShooter.Editor
             Text safetyAlert = CreateUIText("SafetyAlertPrompt", canvasGo.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 115f), new Vector2(920f, 65f), "TARGET IDENTITY UNCLEAR — CHANGE ANGLE", 30, new Color(1f, 0.22f, 0.22f), uiFont);
 
             // Bottom-Left: Throwable stacked above AIM (Light Wars layout)
-            Button aimBtn = CreateRoundButton("AIMButton", canvasGo.transform, new Vector2(0f, 0f), new Vector2(145f, 140f), new Vector2(160f, 160f), "AIM", new Color(0.15f, 0.18f, 0.24f, 0.85f), uiFont);
-            Button throwBtn = CreateRoundButton("ThrowableButton", canvasGo.transform, new Vector2(0f, 0f), new Vector2(145f, 315f), new Vector2(115f, 115f), "FRAG\nx2", new Color(0.20f, 0.35f, 0.24f, 0.85f), uiFont);
+            Button aimBtn = CreateRoundButton("AIMButton", canvasGo.transform, new Vector2(0f, 0f), new Vector2(165f, 140f), new Vector2(160f, 160f), "AIM", new Color(0.15f, 0.18f, 0.24f, 0.85f), uiFont);
+            Button throwBtn = CreateRoundButton("ThrowableButton", canvasGo.transform, new Vector2(0f, 0f), new Vector2(165f, 315f), new Vector2(115f, 115f), "FRAG\nx2", new Color(0.20f, 0.35f, 0.24f, 0.85f), uiFont);
             Text throwTxt = throwBtn.GetComponentInChildren<Text>();
 
-            // Bottom-Right: Reload stacked above FIRE (Light Wars layout)
-            Button fireBtn = CreateRoundButton("FireButton", canvasGo.transform, new Vector2(1f, 0f), new Vector2(-150f, 145f), new Vector2(175f, 175f), "FIRE", new Color(0.88f, 0.22f, 0.22f, 0.86f), uiFont);
+            // Bottom-Right: Reload stacked above FIRE (shifted left of ammo bar)
+            Button fireBtn = CreateRoundButton("FireButton", canvasGo.transform, new Vector2(1f, 0f), new Vector2(-180f, 145f), new Vector2(175f, 175f), "FIRE", new Color(0.88f, 0.22f, 0.22f, 0.86f), uiFont);
             EventTrigger fireTrigger = fireBtn.gameObject.AddComponent<EventTrigger>();
-            Button reloadBtn = CreateRoundButton("ReloadButton", canvasGo.transform, new Vector2(1f, 0f), new Vector2(-150f, 325f), new Vector2(115f, 115f), "RELOAD", new Color(0.15f, 0.18f, 0.24f, 0.85f), uiFont);
+            Button reloadBtn = CreateRoundButton("ReloadButton", canvasGo.transform, new Vector2(1f, 0f), new Vector2(-180f, 325f), new Vector2(115f, 115f), "RELOAD", new Color(0.15f, 0.18f, 0.24f, 0.85f), uiFont);
 
             GameObject popupContainer = new GameObject("DamagePopups");
             popupContainer.transform.SetParent(canvasGo.transform, false);
@@ -659,6 +650,10 @@ namespace ARShooter.Editor
             rt.anchorMax = anchor;
             rt.anchoredPosition = anchoredPos;
             rt.sizeDelta = size;
+
+            Outline outline = go.AddComponent<Outline>();
+            outline.effectColor = new Color(0f, 0f, 0f, 0.85f);
+            outline.effectDistance = new Vector2(1.5f, -1.5f);
             return txt;
         }
 
