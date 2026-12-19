@@ -451,7 +451,7 @@ namespace ARShooter.UI
         private void HandleADSChanged(bool isADS)
         {
             bool showCross = GameSettings.Instance != null && GameSettings.Instance.ShowCrosshair;
-            if (crosshairText != null) crosshairText.gameObject.SetActive(showCross && !isAds);
+            if (crosshairText != null) crosshairText.gameObject.SetActive(showCross && !isADS);
         }
 
         private void UpdateDatascope()
