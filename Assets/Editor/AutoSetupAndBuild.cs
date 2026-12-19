@@ -16,6 +16,7 @@ using Unity.XR.CoreUtils;
 using TMPro;
 using ARShooter.AR;
 using ARShooter.Core;
+using ARShooter.Networking;
 using ARShooter.Targets;
 using ARShooter.UI;
 using ARShooter.Vision;
@@ -251,13 +252,17 @@ namespace ARShooter.Editor
             OpponentVisionDetector visionDetector = systemsGo.AddComponent<OpponentVisionDetector>();
             visionDetector.SetReferences(frameSampler, calibrator);
 
-            systemsGo.AddComponent<DroneSpawner>();
+            DroneSpawner spawner = systemsGo.AddComponent<DroneSpawner>();
 
             WeaponController weaponCtrl = systemsGo.AddComponent<WeaponController>();
             weaponCtrl.SetReferences(cam, weaponRoot, muzzlePoint, muzzleFlash, visionDetector);
 
-            // HUD + EventSystem
-            BuildHUDCanvas(weaponCtrl, visionDetector);
+            PvPRelayClient relayClient = systemsGo.AddComponent<PvPRelayClient>();
+            PvPMatchController matchCtrl = systemsGo.AddComponent<PvPMatchController>();
+            matchCtrl.SetReferences(relayClient, weaponCtrl, spawner);
+
+            // HUD + Lobby + EventSystem
+            BuildHUDCanvas(weaponCtrl, visionDetector, relayClient, matchCtrl);
 
             GameObject eventSysGo = new GameObject("EventSystem");
             eventSysGo.AddComponent<EventSystem>();
@@ -316,7 +321,11 @@ namespace ARShooter.Editor
             part.GetComponent<Renderer>().material = mat;
         }
 
-        private static void BuildHUDCanvas(WeaponController weaponCtrl, OpponentVisionDetector visionDetector)
+        private static void BuildHUDCanvas(
+            WeaponController weaponCtrl,
+            OpponentVisionDetector visionDetector,
+            PvPRelayClient relayClient,
+            PvPMatchController matchCtrl)
         {
             GameObject canvasGo = new GameObject("HUDCanvas");
             Canvas canvas = canvasGo.AddComponent<Canvas>();
@@ -383,6 +392,46 @@ namespace ARShooter.Editor
                 hpSegs, ammoSegs, pauseBtn, adsBtn, reloadBtn, fireTrigger,
                 calibrateBtn, swatch, visionDetector
             );
+
+            BuildLobbyOverlay(canvasGo.transform, relayClient, matchCtrl);
+        }
+
+        private static void BuildLobbyOverlay(Transform canvasRoot, PvPRelayClient relayClient, PvPMatchController matchCtrl)
+        {
+            Image overlay = CreatePanel("LobbyOverlay", canvasRoot, Vector2.zero, Vector2.one, new Color(0.05f, 0.07f, 0.1f, 0.88f));
+            LobbyMenuUI lobby = overlay.gameObject.AddComponent<LobbyMenuUI>();
+
+            CreateTMP("Title", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 220f), new Vector2(700f, 70f), "AR TACTICAL SHOOTER", 48, Color.white);
+            Button soloBtn = CreateRoundButton("SoloBtn", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 110f), new Vector2(380f, 76f), "SOLO TARGET PRACTICE", new Color(0.18f, 0.55f, 0.35f));
+
+            TMP_InputField urlInput = CreateInputField("RelayUrlInput", overlay.transform, new Vector2(0f, 10f), new Vector2(520f, 54f), "wss://ar-shooter-relay.onrender.com");
+            TMP_InputField codeInput = CreateInputField("RoomCodeInput", overlay.transform, new Vector2(-120f, -65f), new Vector2(240f, 60f), "CODE");
+            Button createBtn = CreateRoundButton("CreateRoomBtn", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(120f, -65f), new Vector2(210f, 60f), "CREATE 1v1", new Color(0.2f, 0.42f, 0.8f));
+            Button joinBtn = CreateRoundButton("JoinRoomBtn", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -145f), new Vector2(380f, 64f), "JOIN 1v1 ROOM", new Color(0.25f, 0.3f, 0.4f));
+            TextMeshProUGUI statusText = CreateTMP("LobbyStatus", overlay.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -220f), new Vector2(750f, 50f), "Choose Solo Practice or 1v1 Online PvP", 26, new Color(0.85f, 0.9f, 1f));
+
+            lobby.ConfigureReferences(overlay.gameObject, relayClient, matchCtrl, soloBtn, createBtn, joinBtn, codeInput, urlInput, statusText);
+        }
+
+        private static TMP_InputField CreateInputField(string name, Transform parent, Vector2 anchoredPos, Vector2 size, string defaultText)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            Image bg = go.AddComponent<Image>();
+            bg.color = new Color(0.12f, 0.14f, 0.18f, 0.95f);
+
+            RectTransform rt = bg.rectTransform;
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = anchoredPos;
+            rt.sizeDelta = size;
+
+            TextMeshProUGUI textComp = CreateTMP("Text", go.transform, new Vector2(0.5f, 0.5f), Vector2.zero, size - new Vector2(20f, 10f), defaultText, 24, Color.white);
+            TMP_InputField input = go.AddComponent<TMP_InputField>();
+            input.textViewport = textComp.rectTransform;
+            input.textComponent = textComp;
+            input.text = defaultText;
+            return input;
         }
 
         private static Image CreatePanel(string name, Transform parent, Vector2 anchorMin, Vector2 anchorMax, Color color)

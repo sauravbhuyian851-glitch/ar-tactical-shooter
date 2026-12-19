@@ -1,0 +1,12 @@
+{
+  "name": "ar-shooter-relay",
+  "version": "1.0.0",
+  "description": "Lightweight WebSocket room-code relay for 1v1 AR Shooter PvP",
+  "main": "relay-server.js",
+  "scripts": {
+    "start": "node relay-server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
