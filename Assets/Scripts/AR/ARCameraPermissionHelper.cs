@@ -8,9 +8,9 @@ using UnityEngine.Android;
 namespace ARShooter.AR
 {
     /// <summary>
-    /// Manages Camera permission, ARSession + 6DoF XR pose, and a 3D background Quad fallback
-    /// using WebCamTexture + Gyro/Accelerometer. Releases ARSession/ARCameraManager before starting
-    /// WebCamTexture so Android Camera2 never blocks or renders a blank white frame.
+    /// Manages Camera permission, ARSession + 6DoF XR pose, and universal Gyroscope aiming
+    /// (with Accelerometer/Compass fallback). Automatically uses Gyroscope whenever ARCore
+    /// CenterEye pose is unavailable or static so AR drones & aiming always track smoothly.
     /// </summary>
     public class ARCameraPermissionHelper : MonoBehaviour
     {
@@ -26,7 +26,7 @@ namespace ARShooter.AR
         private bool _fallbackFrameReady;
         private WebCamTexture _webCam;
         private float _arWaitTimer;
-        private Quaternion _gyroInitialOffset = Quaternion.identity;
+        private Quaternion _gyroYawOffset = Quaternion.identity;
         private bool _gyroInitialized;
 
         public WebCamTexture ActiveWebCam => (_fallbackStarted && _fallbackFrameReady) ? _webCam : null;
@@ -53,58 +53,81 @@ namespace ARShooter.AR
         private void Start()
         {
             if (fallbackQuad != null) fallbackQuad.SetActive(false);
+            if (SystemInfo.supportsGyroscope)
+            {
+                Input.gyro.enabled = true;
+            }
+            Input.compass.enabled = true;
             EnsureCameraPermission();
         }
 
         private void Update()
         {
+            bool xrPoseApplied = false;
             if (_arFrameReceived)
             {
-                UpdateARDevicePose();
-                return;
+                xrPoseApplied = TryApplyARDevicePose();
             }
-
-            if (!_fallbackStarted && HasCameraPermission())
+            else if (!_fallbackStarted && HasCameraPermission())
             {
                 _arWaitTimer += Time.deltaTime;
                 bool unsupported = ARSession.state == ARSessionState.Unsupported
                                 || ARSession.state == ARSessionState.NeedsInstall;
-                if (unsupported || _arWaitTimer > 2.5f)
+                if (unsupported || _arWaitTimer > 2.2f)
                 {
                     StartFallbackWebCam();
                 }
             }
 
-            if (_fallbackStarted)
+            if (_fallbackStarted && _webCam != null && _webCam.isPlaying && _webCam.width > 64 && _webCam.didUpdateThisFrame)
             {
-                if (_webCam != null && _webCam.isPlaying && _webCam.width > 64 && _webCam.didUpdateThisFrame)
+                if (!_fallbackFrameReady)
                 {
-                    if (!_fallbackFrameReady)
+                    _fallbackFrameReady = true;
+                    if (fallbackRenderer != null)
                     {
-                        _fallbackFrameReady = true;
-                        if (fallbackRenderer != null)
-                        {
-                            fallbackRenderer.material.mainTexture = _webCam;
-                            fallbackRenderer.material.color = Color.white;
-                        }
-                        if (fallbackQuad != null) fallbackQuad.SetActive(true);
+                        fallbackRenderer.material.mainTexture = _webCam;
+                        fallbackRenderer.material.color = Color.white;
                     }
-                    UpdateQuadTransform();
+                    if (fallbackQuad != null) fallbackQuad.SetActive(true);
                 }
+                UpdateQuadTransform();
+            }
+
+            // Always drive camera rotation via Gyroscope whenever ARCore CenterEye isn't actively providing 6DoF
+            if (!xrPoseApplied)
+            {
                 UpdateMotionAiming();
             }
         }
 
-        private void UpdateARDevicePose()
+        /// <summary>
+        /// Recenters the horizontal gyro heading so spawned drones/targets appear directly ahead.
+        /// </summary>
+        public void RecenterGyro()
         {
-            if (mainCamera == null) return;
-            InputDevice device = InputDevices.GetDeviceAtXRNode(XRNode.CenterEye);
-            if (!device.isValid) return;
+            _gyroInitialized = false;
+            if (mainCamera != null && !_arFrameReceived)
+            {
+                mainCamera.transform.localRotation = Quaternion.identity;
+            }
+        }
 
-            if (device.TryGetFeatureValue(CommonUsages.centerEyePosition, out Vector3 pos))
-                mainCamera.transform.localPosition = pos;
-            if (device.TryGetFeatureValue(CommonUsages.centerEyeRotation, out Quaternion rot))
-                mainCamera.transform.localRotation = rot;
+        private bool TryApplyARDevicePose()
+        {
+            if (mainCamera == null) return false;
+            InputDevice device = InputDevices.GetDeviceAtXRNode(XRNode.CenterEye);
+            if (!device.isValid) return false;
+
+            bool gotRot = device.TryGetFeatureValue(CommonUsages.centerEyeRotation, out Quaternion rot)
+                          && rot != Quaternion.identity;
+            bool gotPos = device.TryGetFeatureValue(CommonUsages.centerEyePosition, out Vector3 pos);
+
+            if (!gotRot) return false;
+
+            if (gotPos) mainCamera.transform.localPosition = pos;
+            mainCamera.transform.localRotation = rot;
+            return true;
         }
 
         public void EnsureCameraPermission()
@@ -149,7 +172,6 @@ namespace ARShooter.AR
             _fallbackStarted = true;
             _fallbackFrameReady = false;
 
-            // Release ARCore/Camera2 lock before opening WebCamTexture
             if (arCameraManager != null) arCameraManager.enabled = false;
             if (arSession != null) arSession.enabled = false;
 
@@ -216,24 +238,34 @@ namespace ARShooter.AR
             if (SystemInfo.supportsGyroscope && Input.gyro.enabled)
             {
                 Quaternion attitude = Input.gyro.attitude;
+                if (attitude.x == 0f && attitude.y == 0f && attitude.z == 0f && attitude.w == 0f) return;
+
+                // Landscape-left Android/iOS gyro conversion keeping horizon level
                 Quaternion converted = new Quaternion(attitude.x, attitude.y, -attitude.z, -attitude.w);
-                Quaternion aligned = Quaternion.Euler(90f, 0f, 0f) * converted;
+                Quaternion worldRot = Quaternion.Euler(90f, 0f, 0f) * converted;
 
                 if (!_gyroInitialized)
                 {
-                    _gyroInitialOffset = Quaternion.Inverse(aligned);
-                    _gyroInitialized = true;
+                    Vector3 fwd = worldRot * Vector3.forward;
+                    fwd.y = 0f;
+                    if (fwd.sqrMagnitude > 0.001f)
+                    {
+                        _gyroYawOffset = Quaternion.Inverse(Quaternion.LookRotation(fwd.normalized, Vector3.up));
+                        _gyroInitialized = true;
+                    }
                 }
 
-                mainCamera.transform.localRotation = _gyroInitialOffset * aligned;
+                Quaternion target = _gyroYawOffset * worldRot;
+                mainCamera.transform.localRotation = Quaternion.Slerp(mainCamera.transform.localRotation, target, Time.deltaTime * 18f);
                 return;
             }
 
+            // Fallback when hardware gyroscope is absent
             Vector3 acc = Input.acceleration;
             float pitch = Mathf.Clamp(-acc.z * 55f, -50f, 50f);
             float yaw = Input.compass.enabled ? Input.compass.trueHeading : acc.x * 45f;
-            Quaternion target = Quaternion.Euler(pitch, yaw, 0f);
-            mainCamera.transform.localRotation = Quaternion.Slerp(mainCamera.transform.localRotation, target, Time.deltaTime * 8f);
+            Quaternion fallbackTarget = Quaternion.Euler(pitch, yaw, 0f);
+            mainCamera.transform.localRotation = Quaternion.Slerp(mainCamera.transform.localRotation, fallbackTarget, Time.deltaTime * 8f);
         }
 
         private void OnApplicationFocus(bool hasFocus)

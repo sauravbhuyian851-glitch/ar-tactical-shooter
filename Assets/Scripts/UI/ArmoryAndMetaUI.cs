@@ -81,6 +81,11 @@ namespace ARShooter.UI
             safetyRulesText = rulesTxt;
         }
 
+        public bool IsAnyPanelOpen =>
+            (armoryPanel != null && armoryPanel.activeSelf) ||
+            (supplyPanel != null && supplyPanel.activeSelf) ||
+            (settingsPanel != null && settingsPanel.activeSelf);
+
         public void OpenArmory()
         {
             CloseAll();

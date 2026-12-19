@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using ARShooter.AR;
 using ARShooter.Core;
 using ARShooter.Targets;
 using ARShooter.Weapon;
@@ -15,6 +16,7 @@ namespace ARShooter.Networking
         [SerializeField] private WeaponController weapon;
         [SerializeField] private ThrowableSystem throwables;
         [SerializeField] private DroneSpawner droneSpawner;
+        [SerializeField] private ARCameraPermissionHelper cameraHelper;
 
         public bool IsPvPMode { get; private set; }
         public bool EvenFooting { get; set; }
@@ -22,12 +24,13 @@ namespace ARShooter.Networking
 
         public event Action<string> OnTaggedByCard;
 
-        public void SetReferences(PvPRelayClient relay, WeaponController weaponCtrl, ThrowableSystem throwSys, DroneSpawner spawner)
+        public void SetReferences(PvPRelayClient relay, WeaponController weaponCtrl, ThrowableSystem throwSys, DroneSpawner spawner, ARCameraPermissionHelper camHelper = null)
         {
             relayClient = relay;
             weapon = weaponCtrl;
             throwables = throwSys;
             droneSpawner = spawner;
+            cameraHelper = camHelper;
         }
 
         private void Start()
@@ -40,6 +43,7 @@ namespace ARShooter.Networking
         public void StartSoloOrPractice(MatchMode mode)
         {
             IsPvPMode = false;
+            cameraHelper?.RecenterGyro();
             weapon?.ResetMatchStats(false);
             throwables?.ResetCharges();
             GameManager.Instance?.StartMatch(mode);
@@ -53,6 +57,7 @@ namespace ARShooter.Networking
         public void StartSquadMatch(MatchMode mode)
         {
             IsPvPMode = true;
+            cameraHelper?.RecenterGyro();
             if (droneSpawner != null) droneSpawner.gameObject.SetActive(false);
             weapon?.ResetMatchStats(EvenFooting);
             throwables?.ResetCharges();

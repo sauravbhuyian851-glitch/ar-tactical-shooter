@@ -6,16 +6,16 @@ using UnityEngine.EventSystems;
 using ARShooter.AR;
 using ARShooter.Core;
 using ARShooter.Networking;
+using ARShooter.Targets;
 using ARShooter.Vision;
 using ARShooter.Weapon;
 
 namespace ARShooter.UI
 {
     /// <summary>
-    /// Full Light Wars AR-inspired tactical HUD:
-    /// 500 HP left gauge, ammo + spare mags right gauge, bottom-left Throwable + AIM,
-    /// bottom-right Reload + FIRE, top-center Feed/Wave pill, Safety banners,
-    /// Flashbang overlay, Tag Card banner, and 3-step Victory Podium.
+    /// Full Light Wars AR-inspired tactical HUD with Android Back (Escape) navigation,
+    /// rounded-card styling, 500 HP left gauge, ammo + spare mags right gauge,
+    /// bottom-left Throwable + AIM, bottom-right Reload + FIRE, and Victory Podium.
     /// </summary>
     public class ARShooterHUD : MonoBehaviour
     {
@@ -25,6 +25,9 @@ namespace ARShooter.UI
         [SerializeField] private PvPMatchController matchController;
         [SerializeField] private SafetyMonitor safetyMonitor;
         [SerializeField] private OpponentVisionDetector visionDetector;
+        [SerializeField] private ARCameraPermissionHelper cameraHelper;
+        [SerializeField] private DroneSpawner droneSpawner;
+        [SerializeField] private ArmoryAndMetaUI metaUI;
 
         [Header("HUD Elements")]
         [SerializeField] private Text timerText;
@@ -59,8 +62,11 @@ namespace ARShooter.UI
 
         [Header("Overlays")]
         [SerializeField] private GameObject lobbyOverlay;
+        [SerializeField] private GameObject safetyConfirmModal;
         [SerializeField] private GameObject pauseOverlay;
         [SerializeField] private Button resumeButton;
+        [SerializeField] private Button recenterGyroButton;
+        [SerializeField] private Button pauseRestartButton;
         [SerializeField] private Button pauseLobbyButton;
         [SerializeField] private GameObject summaryOverlay;
         [SerializeField] private Text summaryTitleText;
@@ -78,7 +84,7 @@ namespace ARShooter.UI
         private void Start()
         {
             if (popupFont == null) popupFont = LoadDefaultFont();
-            ApplyCircularButtonSprites();
+            ApplyTacticalSprites();
             BindEvents();
             HideTransientElements();
             RefreshSettingsVisuals();
@@ -87,6 +93,8 @@ namespace ARShooter.UI
 
         private void Update()
         {
+            HandleAndroidBackButton();
+
             if (crosshairText != null && crosshairText.gameObject.activeSelf)
             {
                 _crosshairScale = Mathf.Lerp(_crosshairScale, 1f, Time.deltaTime * 12f);
@@ -105,6 +113,40 @@ namespace ARShooter.UI
             UpdateDatascope();
         }
 
+        private void HandleAndroidBackButton()
+        {
+            if (!Input.GetKeyDown(KeyCode.Escape)) return;
+
+            if (metaUI != null && metaUI.IsAnyPanelOpen)
+            {
+                metaUI.CloseAll();
+                return;
+            }
+
+            if (safetyConfirmModal != null && safetyConfirmModal.activeSelf)
+            {
+                safetyConfirmModal.SetActive(false);
+                return;
+            }
+
+            if (summaryOverlay != null && summaryOverlay.activeSelf)
+            {
+                ReturnToLobby();
+                return;
+            }
+
+            if (pauseOverlay != null && pauseOverlay.activeSelf)
+            {
+                ReturnToLobby();
+                return;
+            }
+
+            if (GameManager.Instance != null && GameManager.Instance.IsMatchActive)
+            {
+                GameManager.Instance.TogglePause();
+            }
+        }
+
         public static Font LoadDefaultFont()
         {
             Font f = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
@@ -114,18 +156,17 @@ namespace ARShooter.UI
         }
 
         public void ConfigureReferences(
-            WeaponController weaponCtrl,
-            ThrowableSystem throwSys,
-            PvPMatchController matchCtrl,
-            SafetyMonitor safety,
-            OpponentVisionDetector vision,
+            WeaponController weaponCtrl, ThrowableSystem throwSys, PvPMatchController matchCtrl,
+            SafetyMonitor safety, OpponentVisionDetector vision, ARCameraPermissionHelper camHelper,
+            DroneSpawner spawner, ArmoryAndMetaUI meta,
             Text timer, Text feedPill, Text bucksHud, Text hp, Text ammo, Text spareMags,
             Text reloadPrompt, Text safetyAlert, Text crosshair, Text datascope,
             Image hitMarker, Image vignette, Image flashOverlay, Transform popupParent,
             List<Image> hpSegs, List<Image> ammoSegs,
             Button pauseBtn, Button aimBtn, Button reloadBtn, Button throwBtn, Text throwTxt,
             Button calibrateBtn, Image swatch, EventTrigger fireTrigger, Font uiFont,
-            GameObject lobbyObj, GameObject pauseObj, Button resumeBtn, Button pauseLobbyBtn,
+            GameObject lobbyObj, GameObject safetyModal, GameObject pauseObj,
+            Button resumeBtn, Button recenterBtn, Button pauseRestartBtn, Button pauseLobbyBtn,
             GameObject summaryObj, Text summaryTitle, Text summaryStats, Text podiumTxt,
             Button playAgainBtn, Button summaryLobbyBtn)
         {
@@ -134,6 +175,9 @@ namespace ARShooter.UI
             matchController = matchCtrl;
             safetyMonitor = safety;
             visionDetector = vision;
+            cameraHelper = camHelper;
+            droneSpawner = spawner;
+            metaUI = meta;
             timerText = timer;
             feedPillText = feedPill;
             lBucksHudText = bucksHud;
@@ -160,8 +204,11 @@ namespace ARShooter.UI
             fireButtonTrigger = fireTrigger;
             popupFont = uiFont;
             lobbyOverlay = lobbyObj;
+            safetyConfirmModal = safetyModal;
             pauseOverlay = pauseObj;
             resumeButton = resumeBtn;
+            recenterGyroButton = recenterBtn;
+            pauseRestartButton = pauseRestartBtn;
             pauseLobbyButton = pauseLobbyBtn;
             summaryOverlay = summaryObj;
             summaryTitleText = summaryTitle;
@@ -171,7 +218,7 @@ namespace ARShooter.UI
             summaryLobbyButton = summaryLobbyBtn;
         }
 
-        private void ApplyCircularButtonSprites()
+        private void ApplyTacticalSprites()
         {
             Sprite circle = CreateCircleSprite();
             SetBtnSprite(pauseButton, circle);
@@ -182,6 +229,34 @@ namespace ARShooter.UI
             {
                 Image fireImg = fireButtonTrigger.GetComponent<Image>();
                 if (fireImg != null) fireImg.sprite = circle;
+            }
+
+            Sprite rounded = CreateRoundedRectSprite(48, 12);
+            foreach (Button btn in GetComponentsInChildren<Button>(true))
+            {
+                if (btn.image != null && btn.image.sprite == null)
+                {
+                    btn.image.sprite = rounded;
+                    btn.image.type = Image.Type.Sliced;
+                }
+            }
+            if (lobbyOverlay != null && lobbyOverlay.GetComponent<Image>() != null)
+            {
+                var img = lobbyOverlay.GetComponent<Image>();
+                img.sprite = rounded;
+                img.type = Image.Type.Sliced;
+            }
+            if (pauseOverlay != null && pauseOverlay.GetComponent<Image>() != null)
+            {
+                var img = pauseOverlay.GetComponent<Image>();
+                img.sprite = rounded;
+                img.type = Image.Type.Sliced;
+            }
+            if (summaryOverlay != null && summaryOverlay.GetComponent<Image>() != null)
+            {
+                var img = summaryOverlay.GetComponent<Image>();
+                img.sprite = rounded;
+                img.type = Image.Type.Sliced;
             }
         }
 
@@ -195,7 +270,7 @@ namespace ARShooter.UI
             const int size = 128;
             Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
             float r = size * 0.5f;
-            float rInner = r - 4f;
+            float rInner = r - 5f;
             for (int y = 0; y < size; y++)
             {
                 for (int x = 0; x < size; x++)
@@ -205,7 +280,7 @@ namespace ARShooter.UI
                     float dist = Mathf.Sqrt(dx * dx + dy * dy);
                     if (dist <= r)
                     {
-                        float alpha = dist > rInner ? 0.95f : 0.78f;
+                        float alpha = dist > rInner ? 0.98f : 0.78f;
                         tex.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
                     }
                     else tex.SetPixel(x, y, Color.clear);
@@ -213,6 +288,28 @@ namespace ARShooter.UI
             }
             tex.Apply();
             return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
+        }
+
+        private static Sprite CreateRoundedRectSprite(int size, int radius)
+        {
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    int dx = Mathf.Max(0, Mathf.Max(radius - x, x - (size - 1 - radius)));
+                    int dy = Mathf.Max(0, Mathf.Max(radius - y, y - (size - 1 - radius)));
+                    float dist = Mathf.Sqrt(dx * dx + dy * dy);
+                    if (dist <= radius)
+                    {
+                        bool border = x == 0 || y == 0 || x == size - 1 || y == size - 1 || dist > radius - 1.5f;
+                        tex.SetPixel(x, y, border ? new Color(1f, 1f, 1f, 0.92f) : Color.white);
+                    }
+                    else tex.SetPixel(x, y, Color.clear);
+                }
+            }
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(radius, radius, radius, radius));
         }
 
         private void BindEvents()
@@ -229,15 +326,8 @@ namespace ARShooter.UI
                 GameManager.Instance.OnMatchEnded += () => ShowSummary("VICTORY");
             }
 
-            if (GameSettings.Instance != null)
-            {
-                GameSettings.Instance.OnSettingsChanged += RefreshSettingsVisuals;
-            }
-
-            if (ProgressionManager.Instance != null)
-            {
-                ProgressionManager.Instance.OnProgressionChanged += RefreshCurrency;
-            }
+            if (GameSettings.Instance != null) GameSettings.Instance.OnSettingsChanged += RefreshSettingsVisuals;
+            if (ProgressionManager.Instance != null) ProgressionManager.Instance.OnProgressionChanged += RefreshCurrency;
 
             if (weapon != null)
             {
@@ -273,6 +363,20 @@ namespace ARShooter.UI
                 pauseButton.onClick.AddListener(() => GameManager.Instance.TogglePause());
             if (resumeButton != null && GameManager.Instance != null)
                 resumeButton.onClick.AddListener(() => GameManager.Instance.SetPaused(false));
+            if (recenterGyroButton != null)
+                recenterGyroButton.onClick.AddListener(() =>
+                {
+                    cameraHelper?.RecenterGyro();
+                    droneSpawner?.ClearAndRespawn();
+                    GameManager.Instance?.SetPaused(false);
+                    ShowAlert("GYRO RECENTERED");
+                });
+            if (pauseRestartButton != null)
+                pauseRestartButton.onClick.AddListener(() =>
+                {
+                    if (pauseOverlay != null) pauseOverlay.SetActive(false);
+                    matchController?.RestartCurrentMode();
+                });
             if (pauseLobbyButton != null)
                 pauseLobbyButton.onClick.AddListener(ReturnToLobby);
             if (playAgainButton != null)
@@ -330,10 +434,11 @@ namespace ARShooter.UI
             }
         }
 
-        private void ReturnToLobby()
+        public void ReturnToLobby()
         {
             if (pauseOverlay != null) pauseOverlay.SetActive(false);
             if (summaryOverlay != null) summaryOverlay.SetActive(false);
+            if (droneSpawner != null) droneSpawner.gameObject.SetActive(false);
             GameManager.Instance?.StopToLobby();
             if (lobbyOverlay != null) lobbyOverlay.SetActive(true);
         }
@@ -346,7 +451,7 @@ namespace ARShooter.UI
         private void HandleADSChanged(bool isADS)
         {
             bool showCross = GameSettings.Instance != null && GameSettings.Instance.ShowCrosshair;
-            if (crosshairText != null) crosshairText.gameObject.SetActive(showCross && !isADS);
+            if (crosshairText != null) crosshairText.gameObject.SetActive(showCross && !isAds);
         }
 
         private void UpdateDatascope()
@@ -379,16 +484,14 @@ namespace ARShooter.UI
             int acc = fired > 0 ? Mathf.RoundToInt((float)hit / fired * 100f) : 0;
 
             if (summaryStatsText != null)
-            {
                 summaryStatsText.text = $"WAVE: {wave}   |   KILLS: {kills}   |   HEADSHOTS: {heads}   |   ACC: {acc}%";
-            }
 
             if (podiumText != null)
             {
                 string you = GameSettings.Instance != null ? GameSettings.Instance.PlayerCallsign : "YOU";
                 string gun = weapon?.ActiveGun?.displayName ?? "VIPER";
                 string tagCard = ProgressionManager.Instance != null ? ProgressionManager.Instance.EquippedTagCard : "GRID";
-                podiumText.text = $"PODIUM  [1st] {you} ({gun} · {tagCard} CARD)   |   [2nd] RECON-7   |   [3rd] VANGUARD";
+                podiumText.text = $"PODIUM  [1st] {you} ({gun} · {tagCard})   |   [2nd] RECON-7   |   [3rd] VANGUARD";
             }
         }
 
@@ -438,9 +541,7 @@ namespace ARShooter.UI
             UpdateSegmentedBar(ammoSegments, current, max, activeColor, new Color(1f, 0.22f, 0.22f));
 
             if (reloadPromptText != null)
-            {
                 reloadPromptText.gameObject.SetActive(current <= Mathf.Max(1, max / 5));
-            }
         }
 
         private static void UpdateSegmentedBar(List<Image> segments, int current, int max, Color normalColor, Color criticalColor)

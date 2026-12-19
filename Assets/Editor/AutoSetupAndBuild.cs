@@ -276,9 +276,9 @@ namespace ARShooter.Editor
 
             PvPRelayClient relayClient = systemsGo.AddComponent<PvPRelayClient>();
             PvPMatchController matchCtrl = systemsGo.AddComponent<PvPMatchController>();
-            matchCtrl.SetReferences(relayClient, weaponCtrl, throwSys, spawner);
+            matchCtrl.SetReferences(relayClient, weaponCtrl, throwSys, spawner, permHelper);
 
-            BuildHUDCanvas(weaponCtrl, throwSys, matchCtrl, safetyMonitor, visionDetector, relayClient);
+            BuildHUDCanvas(weaponCtrl, throwSys, matchCtrl, safetyMonitor, visionDetector, relayClient, permHelper, spawner);
 
             GameObject eventSysGo = new GameObject("EventSystem");
             eventSysGo.AddComponent<EventSystem>();
@@ -311,7 +311,9 @@ namespace ARShooter.Editor
             PvPMatchController matchCtrl,
             SafetyMonitor safety,
             OpponentVisionDetector visionDetector,
-            PvPRelayClient relayClient)
+            PvPRelayClient relayClient,
+            ARCameraPermissionHelper permHelper,
+            DroneSpawner spawner)
         {
             Font uiFont = ARShooterHUD.LoadDefaultFont();
 
@@ -388,23 +390,23 @@ namespace ARShooter.Editor
             popupRt.offsetMax = Vector2.zero;
 
             BuildMetaPanels(canvasGo.transform, metaUI, weaponCtrl, throwSys, uiFont);
-            GameObject lobbyObj = BuildLobbyOverlay(canvasGo.transform, relayClient, matchCtrl, metaUI, uiFont);
-            var (pauseObj, resumeBtn, pauseLobbyBtn) = BuildPauseOverlay(canvasGo.transform, uiFont);
+            var (lobbyObj, safetyModalObj) = BuildLobbyOverlay(canvasGo.transform, relayClient, matchCtrl, metaUI, uiFont);
+            var (pauseObj, resumeBtn, recenterBtn, pauseRestartBtn, pauseLobbyBtn) = BuildPauseOverlay(canvasGo.transform, uiFont);
             var (summaryObj, summaryTitle, summaryStats, podiumTxt, playAgainBtn, summaryLobbyBtn) = BuildSummaryOverlay(canvasGo.transform, uiFont);
 
             hud.ConfigureReferences(
-                weaponCtrl, throwSys, matchCtrl, safety, visionDetector,
+                weaponCtrl, throwSys, matchCtrl, safety, visionDetector, permHelper, spawner, metaUI,
                 timerText, feedPillText, bucksHudText, healthText, ammoText, spareMagsText,
                 reloadPrompt, safetyAlert, crosshairText, datascopeText,
                 hitMarker, vignette, flashOverlay, popupContainer.transform,
                 hpSegs, ammoSegs, pauseBtn, aimBtn, reloadBtn, throwBtn, throwTxt,
                 calibrateBtn, swatch, fireTrigger, uiFont,
-                lobbyObj, pauseObj, resumeBtn, pauseLobbyBtn,
+                lobbyObj, safetyModalObj, pauseObj, resumeBtn, recenterBtn, pauseRestartBtn, pauseLobbyBtn,
                 summaryObj, summaryTitle, summaryStats, podiumTxt, playAgainBtn, summaryLobbyBtn
             );
         }
 
-        private static GameObject BuildLobbyOverlay(Transform canvasRoot, PvPRelayClient relayClient, PvPMatchController matchCtrl, ArmoryAndMetaUI metaUI, Font uiFont)
+        private static (GameObject lobbyObj, GameObject safeModalObj) BuildLobbyOverlay(Transform canvasRoot, PvPRelayClient relayClient, PvPMatchController matchCtrl, ArmoryAndMetaUI metaUI, Font uiFont)
         {
             GameObject cardGo = new GameObject("LobbyOverlay");
             cardGo.transform.SetParent(canvasRoot, false);
@@ -459,7 +461,7 @@ namespace ARShooter.Editor
                 armoryBtn, supplyBtn, settingsBtn, confirmSafeBtn,
                 codeInput, urlInput, statusText
             );
-            return cardGo;
+            return (cardGo, safeModal);
         }
 
         private static void BuildMetaPanels(Transform canvasRoot, ArmoryAndMetaUI metaUI, WeaponController weaponCtrl, ThrowableSystem throwSys, Font uiFont)
@@ -547,13 +549,15 @@ namespace ARShooter.Editor
             return card;
         }
 
-        private static (GameObject root, Button resume, Button toLobby) BuildPauseOverlay(Transform canvasRoot, Font uiFont)
+        private static (GameObject root, Button resume, Button recenter, Button restart, Button toLobby) BuildPauseOverlay(Transform canvasRoot, Font uiFont)
         {
-            GameObject card = CreateModalCard("PauseOverlay", canvasRoot, new Vector2(480f, 340f));
-            CreateUIText("PauseTitle", card.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 100f), new Vector2(400f, 60f), "PAUSED", 40, Color.white, uiFont);
-            Button resume = CreateRoundButton("ResumeBtn", card.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 10f), new Vector2(340f, 68f), "RESUME", new Color(0.18f, 0.58f, 0.36f), uiFont);
-            Button toLobby = CreateRoundButton("PauseLobbyBtn", card.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -75f), new Vector2(340f, 68f), "MAIN LOBBY", new Color(0.3f, 0.34f, 0.42f), uiFont);
-            return (card, resume, toLobby);
+            GameObject card = CreateModalCard("PauseOverlay", canvasRoot, new Vector2(520f, 470f));
+            CreateUIText("PauseTitle", card.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 175f), new Vector2(400f, 60f), "PAUSED", 40, Color.white, uiFont);
+            Button resume = CreateRoundButton("ResumeBtn", card.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 90f), new Vector2(360f, 64f), "RESUME", new Color(0.18f, 0.58f, 0.36f), uiFont);
+            Button recenter = CreateRoundButton("RecenterBtn", card.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, 10f), new Vector2(360f, 64f), "RECENTER GYRO & DRONES", new Color(0.2f, 0.44f, 0.85f), uiFont);
+            Button restart = CreateRoundButton("RestartBtn", card.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -70f), new Vector2(360f, 64f), "RESTART MATCH", new Color(0.28f, 0.32f, 0.42f), uiFont);
+            Button toLobby = CreateRoundButton("PauseLobbyBtn", card.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -150f), new Vector2(360f, 64f), "EXIT TO LOBBY", new Color(0.55f, 0.22f, 0.24f), uiFont);
+            return (card, resume, recenter, restart, toLobby);
         }
 
         private static (GameObject root, Text title, Text stats, Text podium, Button again, Button toLobby) BuildSummaryOverlay(Transform canvasRoot, Font uiFont)
